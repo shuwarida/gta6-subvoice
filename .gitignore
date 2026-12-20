@@ -1,0 +1,28 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Created by the app on each computer
+config.json
+speakers.json
+speaker_stats.json
+speaker_stats.json.tmp
+speaker_report.md
+subvoice_errors.log
+timeline.jsonl
+timeline.html
+voice_cache/
+voice_samples/
+bench_out/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Backups and archives
+*.bak
+*.xxx
+*.zip

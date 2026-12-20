@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Таймлайн озвучки</title>
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e4e4df; --hover: #f0f0ea;
+  --ocr: #9aa5b1; --worker: #c9b98f; --quota: #d9822b; --ttfb: #2f6fd6; --queue: #b9c7e6; --play: #2e9e6a;
+  --tail: #2f6fd6; --gap: #d8d8d2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161615; --panel: #1f1f1d; --text: #ecece8; --muted: #9a9a93; --line: #32322f; --hover: #2a2a27;
+    --ocr: #7c8794; --worker: #9c8f6c; --quota: #e8944a; --ttfb: #5b92ef; --queue: #3c4a68; --play: #3dbb82;
+    --tail: #5b92ef; --gap: #3a3a36;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, "Segoe UI", sans-serif; }
+header { padding: 20px 24px 8px; }
+h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
+.sub { color: var(--muted); font-size: 13px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; padding: 12px 24px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.tile .k { color: var(--muted); font-size: 12px; }
+.tile .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile .v small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.controls { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 6px 24px 10px; font-size: 13px; }
+.controls label { display: inline-flex; gap: 6px; align-items: center; }
+select, input[type=range] { accent-color: var(--ttfb); }
+select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
+.seg-btn { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.seg-btn button { border: 0; background: var(--panel); color: var(--text); padding: 4px 10px; cursor: pointer; font: inherit; }
+.seg-btn button.on { background: var(--ttfb); color: #fff; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; padding: 0 24px 10px; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; gap: 5px; align-items: center; }
+.legend i { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }
+.legend i.tail { height: 2px; }
+.chart { margin: 0 24px 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+         display: grid; grid-template-columns: minmax(180px, 34%) 1fr; overflow: hidden; }
+.labels { border-right: 1px solid var(--line); }
+.track-wrap { overflow-x: auto; position: relative; }
+.row, .lab { height: 26px; border-bottom: 1px solid var(--line); }
+.lab { display: flex; gap: 8px; align-items: center; padding: 0 10px; white-space: nowrap; overflow: hidden; font-size: 12.5px; }
+.lab .clk { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.lab .who { font-weight: 600; flex: none; }
+.lab .txt { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.lab.cache .clk::after { content: " ♻"; }
+.axis { height: 26px; border-bottom: 1px solid var(--line); position: relative; font-size: 11px; color: var(--muted); }
+.axis .tick { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); padding: 6px 0 0 4px; white-space: nowrap; }
+.lab.head { color: var(--muted); font-size: 12px; }
+.tracks { position: relative; }
+.row { position: relative; }
+.row:hover, .lab:hover, .row.hl, .lab.hl { background: var(--hover); }
+.bar { position: absolute; top: 7px; height: 12px; border-radius: 2px; min-width: 1px; }
+.tailbar { position: absolute; top: 21px; height: 2px; background: var(--tail); opacity: .55; }
+.gapmark { position: absolute; top: 0; bottom: 0; width: 10px; background: repeating-linear-gradient(135deg, var(--gap) 0 3px, transparent 3px 6px); }
+.tip { position: fixed; pointer-events: none; z-index: 10; max-width: 420px; background: var(--panel); border: 1px solid var(--line);
+       border-radius: 8px; padding: 8px 10px; font-size: 12.5px; box-shadow: 0 6px 24px rgba(0,0,0,.18); display: none; }
+.tip b { font-weight: 600; }
+.tip table { border-collapse: collapse; margin-top: 6px; width: 100%; }
+.tip td { padding: 1px 0; font-variant-numeric: tabular-nums; }
+.tip td:last-child { text-align: right; padding-left: 14px; }
+.tip i { width: 10px; height: 8px; border-radius: 2px; display: inline-block; margin-right: 6px; }
+.empty { padding: 40px 24px; color: var(--muted); }
+.agg { margin: 8px 24px 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.agg-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+h2 { font-size: 16px; font-weight: 600; margin: 0; }
+h3 { font-size: 13px; font-weight: 600; margin: 18px 0 6px; color: var(--muted); }
+.h2pad { padding: 4px 24px 0; }
+.wf { display: grid; grid-template-columns: minmax(200px, 30%) 1fr 210px; margin-top: 10px; font-size: 12.5px; }
+.wf > div { border-bottom: 1px solid var(--line); min-height: 24px; display: flex; align-items: center; }
+.wf .ph { grid-column: 1 / -1; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+          padding-top: 10px; border-bottom: 0; min-height: 0; }
+.wf .nm { padding-right: 10px; }
+.wf .nm small { color: var(--muted); margin-left: 4px; }
+.wf .tr { position: relative; }
+.wf .tr .b { position: absolute; height: 12px; border-radius: 2px; min-width: 2px; }
+.wf .tr .cum { position: absolute; height: 1px; top: 50%; background: var(--line); }
+.wf .st { justify-content: flex-end; gap: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wf .st b { min-width: 58px; text-align: right; }
+.wf .st span { color: var(--muted); }
+.wf .fat .nm { font-weight: 600; }
+.wf .fat .st b { color: var(--quota); }
+.wf .tot { font-weight: 600; border-bottom: 0; }
+.par { display: grid; grid-template-columns: 1fr auto auto auto; gap: 2px 18px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.par span:nth-child(4n+1) { color: var(--text); }
+.par .hd { color: var(--muted); font-size: 11px; }
+@media (max-width: 640px) {
+  .agg { margin: 8px 16px 16px; }
+  .wf { grid-template-columns: 1fr 110px; }
+  .wf .tr { display: none !important; }
+}
+@media (max-width: 640px) {
+  header, .tiles, .controls, .legend { padding-left: 16px; padding-right: 16px; }
+  .chart { margin: 0 16px 16px; grid-template-columns: 130px 1fr; }
+  .lab .txt { display: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Таймлайн озвучки</h1>
+  <div class="sub" id="sub"></div>
+</header>
+<section class="agg">
+  <div class="agg-head">
+    <h2>Где теряется время: путь «субтитр → звук», средние по шагам</h2>
+    <span class="seg-btn" id="aggf">
+      <button data-f="fresh" class="on">Новый синтез</button>
+      <button data-f="cache">Из кэша</button>
+      <button data-f="all">Все</button>
+    </span>
+  </div>
+  <div class="sub" id="aggsub"></div>
+  <div id="agg"></div>
+  <h3>Идёт параллельно (не задерживает звук напрямую)</h3>
+  <div id="par"></div>
+</section>
+<h2 class="h2pad">Отдельные реплики</h2>
+<div class="tiles" id="tiles"></div>
+<div class="controls" id="controls">
+  <label>Сессия <select id="session"></select></label>
+  <span class="seg-btn" id="mode">
+    <button data-m="rel" class="on" title="Каждая реплика от момента появления субтитра">От субтитра</button>
+    <button data-m="abs" title="Реальное время: видно, как реплики ждут друг друга. Простои сжаты">Реальное время</button>
+  </span>
+  <label>Масштаб <input type="range" id="zoom" min="15" max="400" value="80"></label>
+  <label><input type="checkbox" id="cache" checked> Реплики из кэша</label>
+</div>
+<div class="legend" id="legend"></div>
+<div id="root"></div>
+<div class="tip" id="tip"></div>
+
+<script>
+const DATA = /*__DATA__*/null;
+const STAGES = [
+  ["ocr", "Субтитр стабилизируется (OCR)", "--ocr"],
+  ["worker", "Ждёт обработки", "--worker"],
+  ["quota", "Ждёт квоту модели", "--quota"],
+  ["ttfb", "Синтез до первого звука", "--ttfb"],
+  ["queue", "Ждёт очереди или набирает блок", "--queue"],
+  ["play", "Звучит", "--play"],
+];
+const SESSION_GAP = 15 * 60;   // с: дольше — новая сессия
+const IDLE_GAP = 3;            // с: простой длиннее сжимается в реальном времени
+const $ = id => document.getElementById(id);
+const fmt = s => s == null || !isFinite(s) ? "—" : (s < 10 ? s.toFixed(2) : s.toFixed(1)) + " с";
+const clock = t => new Date(t * 1000).toLocaleTimeString("ru-RU");
+
+function stages(r) {
+  const out = [];
+  const add = (k, a, b) => { if (a != null && b != null && b > a) out.push([k, a, b]); };
+  const synthFrom = r.from_cache ? r.t_request : (r.t_route ?? r.t_request);
+  add("ocr", r.t_seen, r.t_queued);
+  add("worker", r.t_queued, r.t_request);
+  if (!r.from_cache) add("quota", r.t_request, r.t_route);
+  add("ttfb", synthFrom, r.t_first_audio);
+  add("queue", r.t_first_audio, r.t_play_start);
+  add("play", r.t_play_start, r.t_play_end);
+  return out;
+}
+const lat = r => r.t_play_start != null ? r.t_play_start - r.t_seen : null;
+
+function pct(arr, p) {
+  const a = arr.filter(v => v != null && isFinite(v)).sort((x, y) => x - y);
+  if (!a.length) return null;
+  return a[Math.min(a.length - 1, Math.floor(p * (a.length - 1) + 0.5))];
+}
+
+// ---- сессии ----
+const rows = (DATA?.rows || []).slice().sort((a, b) => a.t_seen - b.t_seen);
+const sessions = [];
+for (const r of rows) {
+  const s = sessions[sessions.length - 1];
+  if (!s || r.t_seen - s.end > SESSION_GAP) sessions.push({ rows: [r], start: r.t_seen, end: r.t_play_end || r.t_seen });
+  else { s.rows.push(r); s.end = Math.max(s.end, r.t_play_end || r.t_seen); }
+}
+
+$("sub").textContent = DATA
+  ? `Только основная модель «${DATA.primary}» (и её кэш). Отброшено реплик запасных моделей: ${DATA.excluded} из ${DATA.total}. Собрано ${DATA.built}.`
+  : "Нет данных.";
+$("legend").innerHTML = STAGES.map(([k, n, c]) => `<span><i style="background:var(${c})"></i>${n}</span>`).join("")
+  + `<span><i class="tail" style="background:var(--tail)"></i>Догрузка синтеза (идёт параллельно)</span>`;
+
+sessions.forEach((s, i) => {
+  const o = document.createElement("option");
+  o.value = i;
+  o.textContent = `${new Date(s.start * 1000).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} — ${s.rows.length} реплик`;
+  $("session").appendChild(o);
+});
+$("session").value = sessions.length - 1;
+
+let mode = "rel";
+$("mode").addEventListener("click", e => {
+  const m = e.target.dataset?.m; if (!m) return;
+  mode = m;
+  for (const b of $("mode").children) b.classList.toggle("on", b.dataset.m === m);
+  render();
+});
+for (const id of ["session", "zoom", "cache"]) $(id).addEventListener("input", render);
+
+function tiles(list) {
+  const fresh = list.filter(r => !r.from_cache);
+  const L = list.map(lat);
+  const ttfb = fresh.map(r => r.t_first_audio - (r.t_route ?? r.t_request));
+  const quota = fresh.map(r => r.t_route != null ? r.t_route - r.t_request : null);
+  const queue = list.map(r => r.t_play_start != null ? r.t_play_start - r.t_first_audio : null);
+  const ocr = list.map(r => r.t_queued - r.t_seen);
+  const retries = list.filter(r => (r.attempts || 0) > 1).length;
+  const cancelled = list.filter(r => r.cancelled).length;
+  const t = (k, v, small = "") => `<div class="tile"><div class="k">${k}</div><div class="v">${v}${small ? ` <small>${small}</small>` : ""}</div></div>`;
+  $("tiles").innerHTML =
+    t("Реплик", list.length, `из кэша ${list.length - fresh.length}`) +
+    t("Субтитр → звук, медиана", fmt(pct(L, .5)), `p90 ${fmt(pct(L, .9))}`) +
+    t("До первого звука (синтез)", fmt(pct(ttfb, .5)), `p90 ${fmt(pct(ttfb, .9))}`) +
+    t("Ожидание квоты", fmt(pct(quota, .5)), `p90 ${fmt(pct(quota, .9))}`) +
+    t("Первый звук → старт", fmt(pct(queue, .5)), `p90 ${fmt(pct(queue, .9))}`) +
+    t("OCR до стабилизации", fmt(pct(ocr, .5)), `p90 ${fmt(pct(ocr, .9))}`) +
+    t("Повторы / прервано", `${retries} / ${cancelled}`);
+}
+
+// реальное время со сжатыми простоями: отрезки активности + разрывы фиксированной ширины
+function absScale(list, pxs) {
+  const iv = list.map(r => [r.t_seen, Math.max(r.t_play_end || 0, r.t_synth_done || 0, r.t_seen)]).sort((a, b) => a[0] - b[0]);
+  const segs = [];
+  for (const [a, b] of iv) {
+    const s = segs[segs.length - 1];
+    if (s && a <= s.b + IDLE_GAP) s.b = Math.max(s.b, b); else segs.push({ a, b });
+  }
+  let x = 0; const GAPPX = 16;
+  for (const s of segs) { s.x = x; x += (s.b - s.a) * pxs + GAPPX; }
+  const tx = t => {
+    let s = segs[0];
+    for (const g of segs) { if (t >= g.a) s = g; else break; }
+    return s.x + Math.min(t - s.a, s.b - s.a + IDLE_GAP) * pxs;
+  };
+  return { tx, width: x, segs, GAPPX };
+}
+
+function render() {
+  const s = sessions[+$("session").value];
+  const root = $("root");
+  if (!s) {
+    $("tiles").innerHTML = "";
+    root.innerHTML = `<div class="empty">Данных пока нет. Поиграйте с включённой озвучкой в режиме Gemini — каждая реплика запишется в timeline.jsonl, — затем снова нажмите «Таймлайн».</div>`;
+    return;
+  }
+  const list = s.rows.filter(r => $("cache").checked || !r.from_cache);
+  tiles(list);
+  const pxs = +$("zoom").value;
+  let tx, width, ticks = [], gaps = [];
+  if (mode === "rel") {
+    const maxD = Math.max(1, ...list.map(r => (r.t_play_end || r.t_synth_done || r.t_seen) - r.t_seen));
+    width = (maxD + 0.5) * pxs;
+    const step = [0.5, 1, 2, 5, 10, 20, 30].find(v => v * pxs >= 60) || 60;
+    for (let v = 0; v <= maxD + 0.5; v += step) ticks.push([v * pxs, `${+v.toFixed(1)} с`]);
+  } else {
+    const sc = absScale(list, pxs);
+    width = sc.width;
+    const step = [1, 2, 5, 10, 20, 30, 60].find(v => v * pxs >= 70) || 120;
+    for (const g of sc.segs) {
+      for (let t = Math.ceil(g.a / step) * step; t <= g.b; t += step) ticks.push([sc.tx(t), clock(t)]);
+      gaps.push(g.x + (g.b - g.a) * pxs + 3);
+    }
+    gaps.pop();
+    tx = sc.tx;
+  }
+  width = Math.max(width + 20, 300);
+  const X = (r, t) => mode === "rel" ? (t - r.t_seen) * pxs : tx(t);
+
+  const labs = [`<div class="lab head">Реплика</div>`];
+  const trs = [];
+  list.forEach((r, i) => {
+    const who = r.speaker || "—";
+    const esc = v => String(v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    labs.push(`<div class="lab${r.from_cache ? " cache" : ""}" data-i="${i}"><span class="clk">${clock(r.t_seen)}</span><span class="who">${esc(who)}</span><span class="txt">${esc(r.text)}</span></div>`);
+    let bars = stages(r).map(([k, a, b]) => {
+      const c = STAGES.find(x => x[0] === k)[2];
+      return `<div class="bar" style="left:${X(r, a)}px;width:${Math.max(1, X(r, b) - X(r, a))}px;background:var(${c})"></div>`;
+    }).join("");
+    if (!r.from_cache && r.t_first_audio && r.t_synth_done > r.t_first_audio)
+      bars += `<div class="tailbar" style="left:${X(r, r.t_first_audio)}px;width:${X(r, r.t_synth_done) - X(r, r.t_first_audio)}px"></div>`;
+    trs.push(`<div class="row" data-i="${i}">${bars}</div>`);
+  });
+  const axis = `<div class="axis" style="width:${width}px">${ticks.map(([x, l]) => `<div class="tick" style="left:${x}px">${l}</div>`).join("")}</div>`;
+  const gapEls = gaps.map(x => `<div class="gapmark" style="left:${x}px" title="простой сжат"></div>`).join("");
+  root.innerHTML = `<div class="chart"><div class="labels">${labs.join("")}</div>
+    <div class="track-wrap" id="tw">${axis}<div class="tracks" style="width:${width}px">${gapEls}${trs.join("")}</div></div></div>`;
+
+  const tip = $("tip");
+  const hl = (i, on) => document.querySelectorAll(`[data-i="${i}"]`).forEach(el => el.classList.toggle("hl", on));
+  root.querySelectorAll("[data-i]").forEach(el => {
+    const i = +el.dataset.i, r = list[i];
+    el.addEventListener("mouseenter", () => {
+      hl(i, true);
+      const st = stages(r).map(([k, a, b]) => {
+        const [, n, c] = STAGES.find(x => x[0] === k);
+        return `<tr><td><i style="background:var(${c})"></i>${n}</td><td>${fmt(b - a)}</td></tr>`;
+      }).join("");
+      const tail = !r.from_cache && r.t_synth_done && r.t_first_audio ? `<tr><td>Синтез целиком</td><td>${fmt(r.t_synth_done - (r.t_route ?? r.t_request))}</td></tr>` : "";
+      tip.innerHTML = `<b>${r.speaker || "—"}</b> · ${clock(r.t_seen)}${r.from_cache ? " · из кэша" : ""}<br>${String(r.text).replace(/</g, "&lt;")}
+        <table>${st}${tail}
+        <tr><td><b>Субтитр → звук</b></td><td><b>${fmt(lat(r))}</b></td></tr>
+        <tr><td>Длина звука / ускорение</td><td>${fmt(r.audio_sec)} / ×${r.speed ?? 1}</td></tr>
+        <tr><td>В очереди перед ней</td><td>${r.backlog ?? 0}</td></tr>
+        ${(r.attempts || 0) > 1 ? `<tr><td>Попыток синтеза</td><td>${r.attempts}</td></tr>` : ""}
+        ${r.cancelled ? `<tr><td colspan="2">Прервана</td></tr>` : ""}</table>`;
+      tip.style.display = "block";
+    });
+    el.addEventListener("mousemove", e => {
+      const w = tip.offsetWidth, h = tip.offsetHeight;
+      tip.style.left = Math.min(e.clientX + 14, innerWidth - w - 8) + "px";
+      tip.style.top = (e.clientY + 14 + h > innerHeight ? e.clientY - h - 10 : e.clientY + 14) + "px";
+    });
+    el.addEventListener("mouseleave", () => { hl(i, false); tip.style.display = "none"; });
+  });
+  if (mode === "abs") $("tw").scrollLeft = $("tw").scrollWidth;
+}
+
+// ================= сводный водопад =================
+// Шаги критического пути «субтитр появился → звук пошёл». У каждой реплики шаги идут встык и в сумме дают
+// её задержку; от момента запроса синтеза путь идёт либо через синтез, либо через очередь — смотря что позже.
+const STEPS = [
+  ["OCR", "--ocr", [
+    ["appear", "Субтитр на экране, ждёт снимка", "в среднем ½ цикла сканирования"],
+    ["g1", "Кадр 1: снимок экрана"], ["p1", "Кадр 1: подготовка картинки"], ["o1", "Кадр 1: распознавание OCR"],
+    ["sleep", "Пауза до следующего кадра", "scan_interval"],
+    ["g2", "Кадр 2 (подтверждение): снимок"], ["p2", "Кадр 2: подготовка картинки"], ["o2", "Кадр 2: распознавание OCR"],
+    ["dedup", "Проверка на повтор, в очередь"],
+  ]],
+  ["Обработка", "--worker", [
+    ["wq", "Ждёт обработчика"],
+    ["resolve", "Разбор имени и выбор голоса"],
+    ["prep", "Подготовка запроса, проверка кэша"],
+  ]],
+  ["Синтез (если он задержал звук)", "--ttfb", [
+    ["quota", "Ожидание квоты модели"],
+    ["client", "Подготовка клиента"],
+    ["ttfb", "Модель: запрос → первый звук", "сеть + генерация"],
+    ["fill", "Набор первого блока звука", "play() ждёт ~1,2 с аудио"],
+  ]],
+  ["Очередь (если она задержала звук)", "--queue", [
+    ["put", "Передача в очередь воспроизведения"],
+    ["qwait", "Ждёт, пока доиграют предыдущие"],
+    ["open", "Открытие аудиоустройства"],
+    ["fill_q", "Добор первого блока"],
+  ]],
+  ["Воспроизведение", "--play", [
+    ["proc", "Обработка первого блока", "сжатие пауз + ускорение"],
+  ]],
+];
+const d = (a, b) => (a != null && b != null) ? Math.max(0, b - a) : 0;
+
+function pathOf(r) {
+  const s = {};
+  const gap = r.t_seen - (r.t_prev_frame || 0);
+  s.appear = r.t_prev_frame && gap < 2 ? gap / 2 : 0;
+  s.g1 = r.ocr1_grab || 0; s.p1 = r.ocr1_prep || 0; s.o1 = r.ocr1_ocr || 0;
+  s.sleep = d(r.t_ocr1_end, r.t_confirm);
+  s.g2 = r.ocr2_grab || 0; s.p2 = r.ocr2_prep || 0; s.o2 = r.ocr2_ocr || 0;
+  s.dedup = d(r.t_ocr2_end, r.t_queued);
+  s.wq = d(r.t_queued, r.t_worker);
+  s.resolve = d(r.t_worker, r.t_resolved);
+  s.prep = d(r.t_resolved, r.t_request);
+  const synthBound = r.t_block_ready != null && r.t_stream_open != null && r.t_block_ready - r.t_stream_open > 0.01;
+  if (synthBound) {
+    const route = r.t_route ?? r.t_request, sent = r.t_sent ?? route;
+    s.quota = d(r.t_request, route); s.client = d(route, sent);
+    s.ttfb = d(sent, r.t_first_audio); s.fill = d(r.t_first_audio, r.t_block_ready);
+  } else {
+    s.put = d(r.t_request, r.t_put); s.qwait = d(r.t_put, r.t_dequeued);
+    s.open = d(r.t_dequeued, r.t_stream_open); s.fill_q = d(r.t_stream_open, r.t_block_ready);
+  }
+  s.proc = d(r.t_block_ready, r.t_play_start);
+  s._synthBound = synthBound;
+  return s;
+}
+
+let aggFilter = "fresh";
+$("aggf").addEventListener("click", e => {
+  const f = e.target.dataset?.f; if (!f) return;
+  aggFilter = f;
+  for (const b of $("aggf").children) b.classList.toggle("on", b.dataset.f === f);
+  renderAgg();
+});
+
+function renderAgg() {
+  const s = sessions[+$("session").value];
+  const all = (s ? s.rows : []).filter(r => r.t_play_start != null && r.t_block_ready != null && r.t_ocr1_end != null);
+  const list = all.filter(r => aggFilter === "all" || (aggFilter === "cache") === !!r.from_cache);
+  if (!list.length) {
+    $("aggsub").textContent = all.length ? "В этой выборке нет реплик." :
+      "Нет реплик с подробными замерами — они пишутся начиная с этой версии SubVoice.";
+    $("agg").innerHTML = ""; $("par").innerHTML = ""; return;
+  }
+  const paths = list.map(pathOf);
+  const n = list.length;
+  const mean = k => paths.reduce((a, p) => a + (p[k] || 0), 0) / n;
+  const present = k => paths.filter(p => (p[k] || 0) > 0.0005).map(p => p[k]);
+  const total = paths.reduce((a, p) => a + Object.entries(p).reduce((x, [k, v]) => k[0] === "_" ? x : x + v, 0), 0) / n;
+  const sb = paths.filter(p => p._synthBound).length;
+  $("aggsub").innerHTML = `${n} реплик. Средняя задержка от появления субтитра до звука: <b>${fmt(total)}</b>` +
+    ` (медиана ${fmt(pct(list.map((r, i) => r.t_play_start - r.t_seen + paths[i].appear), .5))}, p90 ${fmt(pct(list.map((r, i) => r.t_play_start - r.t_seen + paths[i].appear), .9))}).` +
+    ` Звук задержал синтез в ${sb} из ${n}, очередь — в ${n - sb}. Длина шага — среднее по всем репликам (0, если шаг не был на пути); справа — медиана и p90 там, где он был.`;
+  const W = Math.max(total, 0.001);
+  let cum = 0, html = `<div class="wf">`;
+  for (const [phase, color, steps] of STEPS) {
+    html += `<div class="ph">${phase}</div>`;
+    for (const [k, name, hint] of steps) {
+      const m = mean(k), pr = present(k), share = m / W;
+      const fat = share >= 0.1;
+      const left = cum / W * 100, w = m / W * 100;
+      html += `<div class="nm${fat ? " fat" : ""}" style="${fat ? "font-weight:600" : ""}">${name}${hint ? `<small>${hint}</small>` : ""}</div>
+        <div class="tr"><div class="cum" style="left:0;width:${left}%"></div><div class="b" style="left:${left}%;width:${w}%;background:var(${color})"></div></div>
+        <div class="st${fat ? " fat" : ""}"><b>${fmt(m)}</b><span>${Math.round(share * 100)}%</span><span>${pr.length ? `${fmt(pct(pr, .5))} · ${fmt(pct(pr, .9))}` : "—"}</span></div>`;
+      cum += m;
+    }
+  }
+  html += `<div class="nm tot">Итого до звука</div><div class="tr tot"><div class="b" style="left:0;width:100%;background:var(--muted);opacity:.35"></div></div><div class="st tot"><b>${fmt(total)}</b><span>100%</span><span>медиана · p90</span></div></div>`;
+  $("agg").innerHTML = html;
+
+  const fresh = list.filter(r => !r.from_cache);
+  const row = (name, vals, note = "") => {
+    const v = vals.filter(x => x != null && isFinite(x));
+    return v.length ? `<span>${name}</span><span>${fmt(v.reduce((a, b) => a + b, 0) / v.length)}</span><span>${fmt(pct(v, .9))}</span><span class="sub">${note}</span>` : "";
+  };
+  $("par").innerHTML = `<div class="par"><span class="hd">Процесс</span><span class="hd">Среднее</span><span class="hd">p90</span><span class="hd"></span>` +
+    row("Цикл сканирования OCR (кадр 1 → кадр 2)", list.map(r => r.t_confirm - r.t_seen)) +
+    row("Синтез целиком: запрос → последний звук", fresh.map(r => d(r.t_sent ?? r.t_route ?? r.t_request, r.t_synth_done)), "новый синтез") +
+    row("Догрузка после первого звука", fresh.map(r => d(r.t_first_audio, r.t_synth_done)), "новый синтез") +
+    row("Ожидание очереди (даже если синтез был дольше)", list.map(r => d(r.t_put, r.t_dequeued))) +
+    row("Обработка звука всех блоков (CPU)", list.map(r => r.proc_sec)) +
+    row("Звучание реплики", list.map(r => d(r.t_play_start, r.t_play_end))) +
+    row("Длина звука до ускорения", list.map(r => r.audio_sec)) +
+    `</div><div class="sub" style="margin-top:8px">Не измеряется: задержка аудиобуфера Windows/устройства (обычно 20–60 мс) и время, пока игра рисует субтитр.</div>`;
+}
+$("session").addEventListener("input", renderAgg);
+render();
+renderAgg();
+</script>
+</body>
+</html>

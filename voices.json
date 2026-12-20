@@ -1,0 +1,357 @@
+{
+  "gemini_routes": [
+    {
+      "id": "vertex-flash",
+      "provider": "vertex",
+      "model": "gemini-3.8-flash-tts",
+      "rpm": null
+    },
+    {
+      "id": "vertex-lite",
+      "provider": "vertex",
+      "model": "gemini-3.8-flash-lite-tts",
+      "rpm": null
+    },
+    {
+      "id": "aistudio-flash",
+      "provider": "aistudio",
+      "model": "gemini-3.8-flash-tts",
+      "rpm": 10
+    },
+    {
+      "id": "aistudio-lite",
+      "provider": "aistudio",
+      "model": "gemini-3.8-flash-lite-tts",
+      "rpm": 10
+    }
+  ],
+  "profiles": {
+    "default_male": {
+      "name": "Мужчина 1 (массовка)",
+      "gender": "male",
+      "description": "A man in his mid-30s, native Russian speaker. Low, slightly raspy chest voice with a gritty edge, relaxed and street-smart, confident with a hint of dry irony. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game.",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция"
+    },
+    "default_female": {
+      "name": "Женщина 1 (массовка)",
+      "gender": "female",
+      "description": "A woman around 30, native Russian speaker. Warm, slightly low, grounded voice, lively, confident and quick-witted. Quick natural pace, clear crisp diction. Sounds like a real person, not a voice actor; dynamic delivery like a Russian dub of an action video game.",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция"
+    },
+    "jason": {
+      "name": "Джейсон",
+      "gender": "male",
+      "description": "A man in his early 30s, native Russian speaker. Low, deep baritone from the chest, gritty and slightly hoarse with a raw edge, but energetic and punchy. Very crisp, clear, firm articulation with clean, sharp consonants and precise s and sh sounds, never soft or mumbled. Street-smart, cocky and blunt guy from the Florida Keys: talks fast, lively and urgent, short snappy phrases, quick sarcastic humor, like a real person, not an actor. High-energy, dynamic delivery like the lead of a Russian dub of an action video game.",
+      "style": "низким грудным голосом, грубо и по-уличному; быстро, напористо, с драйвом; чёткая твёрдая дикция"
+    },
+    "lucia": {
+      "name": "Люсия",
+      "gender": "female",
+      "description": "A woman in her late 20s, native Russian speaker. Warm, rich, slightly low voice with a light husky texture. Confident, determined and caring, with playful warmth and quick emotional energy. Lively natural pace, clear crisp diction. Sounds like a real everyday person, energetic and expressive.",
+      "style": "уверенно и живо, с напором и драйвом; горячо и эмоционально, когда задевают; чёткая твёрдая дикция"
+    },
+    "male_b": {
+      "name": "Мужчина 2 (массовка)",
+      "gender": "male",
+      "description": "A man in his mid-50s, native Russian speaker. Deep, gravelly, weathered chest voice, gruff and blunt, a little world-weary, like a tough old local from a sunny coastal town. Unhurried but tight and alive, no dragged pauses or stretched words. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Grounded delivery like a Russian dub of an action video game.",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция"
+    },
+    "female_b": {
+      "name": "Женщина 2 (массовка)",
+      "gender": "female",
+      "description": "A young woman around 22, native Russian speaker. Bright, energetic voice with some body, not thin or breathy, casual and chatty, expressive and fast-talking, very modern and easygoing. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game.",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция"
+    },
+    "brian": {
+      "name": "Брайан Хедер",
+      "gender": "male",
+      "description": "A man in his early 60s, native Russian speaker. Dry, slightly nasal, lower weathered voice of an easygoing old-timer from the Florida Keys who has run a boat yard for decades. Folksy, mildly amused, deceptively mild-mannered; talks business casually, as if chatting over a beer. Unhurried but tight and alive, no dragged pauses or stretched words. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Grounded delivery like a Russian dub of an action video game.",
+      "style": "расслабленно, по-свойски, с ленивой усмешкой, но без затяжек; чёткая твёрдая дикция"
+    },
+    "raul": {
+      "name": "Рауль Баутиста",
+      "gender": "male",
+      "description": "A man in his early 50s, native Russian speaker. Smooth, velvety, low baritone full of charm and self-assurance, with a faint rough undertone. A charismatic, persuasive mastermind who chooses words carefully, calm elegance with a hint of danger beneath the warmth. Unhurried but tight and alive, no dragged pauses or stretched words. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Grounded delivery like a Russian dub of an action video game.",
+      "style": "обаятельно, вкрадчиво, уверенно, с лёгкой театральностью; без затяжек; чёткая твёрдая дикция"
+    },
+    "cal": {
+      "name": "Кэл Хэмптон",
+      "gender": "male",
+      "description": "A man in his late 30s, native Russian speaker. Slightly higher, chatty voice of a reclusive techie, with some body, not squeaky. Rambling, a little anxious and paranoid, comically lazy, gets excited about gadgets and radio chatter; talks fast when nervous. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game.",
+      "style": "суетливо, болтливо, немного нервно и комично; быстро; чёткая твёрдая дикция"
+    },
+    "drequan": {
+      "name": "Дре'Куан Прист",
+      "gender": "male",
+      "description": "A man in his mid-20s, native Russian speaker. Energetic, rhythmic, young voice with a low street edge, of an ambitious aspiring rapper and hustler. Cocky, playful and charismatic, full of swagger and big dreams, speaks with musical street flow. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game.",
+      "style": "энергично, с напором и уличной бравадой, в ритм; чёткая твёрдая дикция"
+    },
+    "boobie": {
+      "name": "Буби Айк",
+      "gender": "male",
+      "description": "A man in his late 40s, native Russian speaker. Big, deep, booming and resonant chest voice of a flashy nightlife mogul. Jovial and generous on the surface, commanding and shrewd underneath; laughs easily, every word sounds like a deal. Unhurried but tight and alive, no dragged pauses or stretched words. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Grounded delivery like a Russian dub of an action video game.",
+      "style": "вальяжно, раскатисто, по-хозяйски; добродушно, но с нажимом; без затяжек; чёткая твёрдая дикция"
+    },
+    "mia": {
+      "name": "Миа Каминос",
+      "gender": "female",
+      "description": "A woman in her mid-50s, native Russian speaker. Warm, rich, lower motherly chest voice, emotional and caring, a little tired from a hard life but proud and dignified; worries about her daughter. Unhurried but tight and alive, no dragged pauses or stretched words. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Grounded delivery like a Russian dub of an action video game.",
+      "style": "тепло, по-матерински, эмоционально, живо; чёткая твёрдая дикция"
+    },
+    "donnie": {
+      "name": "Донни",
+      "gender": "male",
+      "description": "A man in his mid-40s, native Russian speaker. Rough, twangy, loud voice of a reckless small-plane pilot. Rowdy, overconfident, cracks jokes at the worst moments, always a little too cheerful. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game.",
+      "style": "громко, развязно, весело и бесшабашно; быстро; чёткая твёрдая дикция"
+    },
+    "karim": {
+      "name": "Карим",
+      "gender": "male",
+      "description": "A man in his early 30s, native Russian speaker. Low, focused, clipped voice of a professional heist specialist. Calm, precise, all business, speaks in short efficient sentences. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game.",
+      "style": "собранно, чётко, по делу, быстро; чёткая твёрдая дикция"
+    },
+    "andrea": {
+      "name": "Андреа",
+      "gender": "female",
+      "description": "A woman in her mid-30s, native Russian speaker. Low, cool, controlled chest voice of a seasoned professional. Composed, dry, unflappable, sounds like she has done this a hundred times. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game.",
+      "style": "хладнокровно, с сухой иронией, коротко; чёткая твёрдая дикция"
+    },
+    "valentina": {
+      "name": "Валентина",
+      "gender": "female",
+      "description": "A woman in her mid-20s, native Russian speaker. Bright, quick, lively voice with some body, adventurous and spontaneous, cheerful and playful, laughs easily. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game.",
+      "style": "живо, азартно, задорно, быстро; чёткая твёрдая дикция"
+    },
+    "mendez": {
+      "name": "Капитан Мендес",
+      "gender": "male",
+      "description": "A man in his early 50s, native Russian speaker. Hard, authoritative, low gravelly voice of a veteran police captain. Cold, controlled and intimidating; speaks deliberately, every sentence carries weight. Unhurried but tight and alive, no dragged pauses or stretched words. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Grounded delivery like a Russian dub of an action video game.",
+      "style": "холодно, властно, с угрозой в спокойном голосе; без затяжек; чёткая твёрдая дикция"
+    },
+    "kordell": {
+      "name": "Корделл Грант",
+      "gender": "male",
+      "description": "A man in his mid-40s, native Russian speaker. Powerful, deep, muscular chest voice of a gym owner and crew leader. Confident, disciplined and imposing, a natural leader who motivates and commands. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game.",
+      "style": "мощно, уверенно, командным тоном, с драйвом; чёткая твёрдая дикция"
+    },
+    "giorgio": {
+      "name": "Джорджио Галло",
+      "gender": "male",
+      "description": "A man in his late 60s, native Russian speaker. Old-world, raspy, low theatrical voice of an aging crime patriarch. Grand, sentimental and dramatic, savours his words, switches from warm nostalgia to cold steel. Unhurried but tight and alive, no dragged pauses or stretched words. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Grounded delivery like a Russian dub of an action video game.",
+      "style": "театрально, с барской драматичностью, но без затяжек; чёткая твёрдая дикция"
+    },
+    "vinny": {
+      "name": "Винни Капсик",
+      "gender": "male",
+      "description": "A man in his mid-40s, native Russian speaker. Fast-talking, slightly hoarse, witty voice of a busy middleman. Restless, talkative, always bargaining, full of nervous energy. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game.",
+      "style": "быстро, суетливо, с напором; чёткая твёрдая дикция"
+    },
+    "andres": {
+      "name": "Андрес де Леон",
+      "gender": "male",
+      "description": "A man in his mid-50s, native Russian speaker. Refined, polished, educated lower voice of a wealthy businessman. Polite and smooth, but anxious and demanding under pressure. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game.",
+      "style": "вежливо, изысканно, с нервозностью, живо; чёткая твёрдая дикция"
+    },
+    "lori": {
+      "name": "Лори Хедер",
+      "gender": "female",
+      "description": "A woman in her early 50s, native Russian speaker. Brassy, sharp, confident voice of a loud, outspoken wife who runs the household. Blunt, quick-tongued, theatrical in her complaints, secretly warm. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game.",
+      "style": "напористо, громко, с бойкими интонациями, быстро; чёткая твёрдая дикция"
+    },
+    "jimmy": {
+      "name": "Джимми Де Санта",
+      "gender": "male",
+      "description": "A man in his early 30s, native Russian speaker. Whiny, slightly high-pitched, excitable voice of a spoiled slacker who thinks he is a big deal, not squeaky. Self-pitying, boastful, overly dramatic, talks fast. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game.",
+      "style": "капризно, суетливо, с наигранной бравадой, быстро; чёткая твёрдая дикция"
+    },
+    "named_m1": {
+      "name": "Мужской голос 1 (персонажи)",
+      "gender": "male",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A man in his late 20s, native Russian speaker. Laid-back surfer voice, mellow and chill, a little low and husky, always relaxed. Unhurried but tight and alive, no dragged pauses or stretched words. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Grounded delivery like a Russian dub of an action video game."
+    },
+    "named_m2": {
+      "name": "Мужской голос 2 (персонажи)",
+      "gender": "male",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A man in his mid-40s, native Russian speaker. Hoarse, smoky, low voice of a tired bar regular, gloomy and blunt. Unhurried but tight and alive, no dragged pauses or stretched words. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Grounded delivery like a Russian dub of an action video game."
+    },
+    "named_m3": {
+      "name": "Мужской голос 3 (персонажи)",
+      "gender": "male",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A man in his mid-30s, native Russian speaker. Nasal, quick, chatty voice of a hustling salesman, overly friendly. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game."
+    },
+    "named_m4": {
+      "name": "Мужской голос 4 (персонажи)",
+      "gender": "male",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A man in his late 50s, native Russian speaker. Deep, booming, drawling chest voice of a big rural landowner, stubborn and heavy. Unhurried but tight and alive, no dragged pauses or stretched words. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Grounded delivery like a Russian dub of an action video game."
+    },
+    "named_m5": {
+      "name": "Мужской голос 5 (персонажи)",
+      "gender": "male",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A man around 25, native Russian speaker. Bright, cocky, energetic voice with a rough edge, of a young party guy, loud and excitable. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game."
+    },
+    "named_m6": {
+      "name": "Мужской голос 6 (персонажи)",
+      "gender": "male",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A man in his early 40s, native Russian speaker. Low, soft-spoken, measured, slightly creepy calm voice, quiet and precise. Unhurried but tight and alive, no dragged pauses or stretched words. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Grounded delivery like a Russian dub of an action video game."
+    },
+    "named_f1": {
+      "name": "Женский голос 1 (персонажи)",
+      "gender": "female",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A woman in her early 40s, native Russian speaker. Husky, smoky, low voice, world-weary and blunt. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game."
+    },
+    "named_f2": {
+      "name": "Женский голос 2 (персонажи)",
+      "gender": "female",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A woman in her mid-20s, native Russian speaker. Bubbly, high, sing-song voice of a social media influencer, very animated, with some body, not squeaky. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game."
+    },
+    "named_f3": {
+      "name": "Женский голос 3 (персонажи)",
+      "gender": "female",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A woman in her late 50s, native Russian speaker. Throaty, loud, gossipy lower voice of a talkative neighbor, dramatic. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game."
+    },
+    "named_f4": {
+      "name": "Женский голос 4 (персонажи)",
+      "gender": "female",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A woman in her mid-30s, native Russian speaker. Crisp, assertive, fast, grounded voice of a no-nonsense businesswoman. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game."
+    },
+    "generic_m3": {
+      "name": "Мужчина 3 (массовка)",
+      "gender": "male",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A man in his early 40s, native Russian speaker. Plain, everyday, mid-low chest voice with a bit of texture, calm and down-to-earth. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game."
+    },
+    "generic_f3": {
+      "name": "Женщина 3 (массовка)",
+      "gender": "female",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A woman in her early 40s, native Russian speaker. Plain, everyday, mid-low grounded voice, calm and down-to-earth. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game."
+    },
+    "named_m7": {
+      "name": "Мужской голос 7 (персонажи)",
+      "gender": "male",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A man around 22, native Russian speaker. Slightly high, thin, nervous voice of a geeky young guy, talks quickly, hesitates and rambles. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game."
+    },
+    "named_m8": {
+      "name": "Мужской голос 8 (персонажи)",
+      "gender": "male",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A man in his mid-60s, native Russian speaker. Crisp, salty, low commanding voice of a retired boat captain, short and gruff sentences. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game."
+    },
+    "named_m9": {
+      "name": "Мужской голос 9 (персонажи)",
+      "gender": "male",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A man in his mid-30s, native Russian speaker. Smooth, velvety, deep voice like a late-night radio host, relaxed and confident. Unhurried but tight and alive, no dragged pauses or stretched words. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Grounded delivery like a Russian dub of an action video game."
+    },
+    "named_m10": {
+      "name": "Мужской голос 10 (персонажи)",
+      "gender": "male",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A man in his mid-40s, native Russian speaker. Loud, hearty, jovial, booming chest voice of a big friendly guy, laughs a lot, warm. Lively, quick, energetic pace, short punchy phrases, no dragged pauses. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Dynamic delivery like a Russian dub of an action video game."
+    },
+    "named_m11": {
+      "name": "Мужской голос 11 (персонажи)",
+      "gender": "male",
+      "style": "по-простому и живо, как в жизни, с характером; передавай эмоцию реплики; чёткая твёрдая дикция",
+      "description": "A man in his mid-50s, native Russian speaker. Raspy, wheezy, low grumbling voice of a tired old mechanic, gruff and grumpy. Unhurried but tight and alive, no dragged pauses or stretched words. Very crisp, clear, firm articulation with clean sharp consonants and precise s and sh sounds, never soft, mumbled or lisping. Sounds like a real person, not a voice actor. Grounded delivery like a Russian dub of an action video game."
+    }
+  },
+  "characters": {
+    "Джейсон": "jason",
+    "Джейсон Дюваль": "jason",
+    "Jason": "jason",
+    "Люсия": "lucia",
+    "Лусия": "lucia",
+    "Лючия": "lucia",
+    "Люсия Каминос": "lucia",
+    "Лусия Каминос": "lucia",
+    "Lucia": "lucia",
+    "Брайан": "brian",
+    "Брайан Хедер": "brian",
+    "Рауль": "raul",
+    "Рауль Баутиста": "raul",
+    "Кэл": "cal",
+    "Кэл Хэмптон": "cal",
+    "Дре'Куан": "drequan",
+    "Дрекуан": "drequan",
+    "Дре'Куан Прист": "drequan",
+    "Дре Куан": "drequan",
+    "Дре": "drequan",
+    "Буби": "boobie",
+    "Буби Айк": "boobie",
+    "Бубби": "boobie",
+    "Миа": "mia",
+    "Мия": "mia",
+    "Миа Каминос": "mia",
+    "Мия Каминос": "mia",
+    "Донни": "donnie",
+    "Карим": "karim",
+    "Андреа": "andrea",
+    "Валентина": "valentina",
+    "Мендес": "mendez",
+    "Капитан Мендес": "mendez",
+    "Альдо Мендес": "mendez",
+    "Капитан Альдо Мендес": "mendez",
+    "Корделл": "kordell",
+    "Корделл Грант": "kordell",
+    "Кордел": "kordell",
+    "Джорджио": "giorgio",
+    "Джорджо": "giorgio",
+    "Джорджио Галло": "giorgio",
+    "Джорджо Галло": "giorgio",
+    "Винни": "vinny",
+    "Винни Капсик": "vinny",
+    "Андрес": "andres",
+    "Андрес де Леон": "andres",
+    "Лори": "lori",
+    "Лори Хедер": "lori",
+    "Джимми": "jimmy",
+    "Джимми Де Санта": "jimmy"
+  },
+  "pools": {
+    "named": {
+      "male": [
+        "named_m1",
+        "named_m2",
+        "named_m3",
+        "named_m4",
+        "named_m5",
+        "named_m6",
+        "named_m7",
+        "named_m8",
+        "named_m9",
+        "named_m10",
+        "named_m11"
+      ],
+      "female": [
+        "named_f1",
+        "named_f2",
+        "named_f3",
+        "named_f4"
+      ]
+    },
+    "generic": {
+      "male": [
+        "default_male",
+        "male_b",
+        "generic_m3"
+      ],
+      "female": [
+        "default_female",
+        "female_b",
+        "generic_f3"
+      ]
+    }
+  }
+}

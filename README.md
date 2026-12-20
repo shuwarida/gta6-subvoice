@@ -20,7 +20,7 @@ SubVoice takes pictures of the subtitle area, recognizes the text with the OCR b
 ## Requirements
 
 - Windows 10 or 11
-- [Python](https://www.python.org/downloads/) 3 with "Add python.exe to PATH" ticked during installation (tested on 3.14)
+- 64-bit [Python](https://www.python.org/downloads/) 3.12, 3.13 or 3.14 with "Add python.exe to PATH" ticked during installation (tested on 3.14)
 - Russian text recognition in Windows. To install it, run PowerShell as administrator:
 
   ```powershell

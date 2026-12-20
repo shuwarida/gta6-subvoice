@@ -20,7 +20,7 @@ SubVoice делает снимки области с субтитрами, ра�
 ## Что нужно
 
 - Windows 10 или 11
-- [Python](https://www.python.org/downloads/) 3; при установке отметьте «Add python.exe to PATH» (проверено на 3.14)
+- 64-битный [Python](https://www.python.org/downloads/) 3.12, 3.13 или 3.14; при установке отметьте «Add python.exe to PATH» (проверено на 3.14)
 - Распознавание русского текста в Windows. Чтобы установить его, запустите PowerShell от имени администратора:
 
   ```powershell

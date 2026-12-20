@@ -11,7 +11,7 @@ import threading
 import zlib
 import time
 import tkinter as tk
-from tkinter import ttk
+from tkinter import simpledialog, ttk
 
 import mss
 import numpy as np
@@ -59,6 +59,30 @@ def load_env():
 
 
 load_env()
+
+
+def save_api_key(key):
+    """Записывает GOOGLE_API_KEY в .env, не трогая остальные строки, и сразу начинает им пользоваться."""
+    global _vertex_client
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        lines = []
+    new = f"GOOGLE_API_KEY={key}"
+    found = [i for i, line in enumerate(lines) if line.split("=", 1)[0].strip() == "GOOGLE_API_KEY" and "=" in line]
+    if found:
+        lines[found[0]] = new
+        lines = [line for i, line in enumerate(lines) if i not in found[1:]]
+    else:
+        lines.append(new)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(path + ".tmp", path)
+    os.environ["GOOGLE_API_KEY"] = key
+    with _vertex_lock:
+        _vertex_client = None  # следующая реплика создаст клиент с новым ключом
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -560,7 +584,7 @@ def vertex_client():
             from google import genai
             key = os.environ.get("GOOGLE_API_KEY")
             if not key:
-                raise RuntimeError("GOOGLE_API_KEY не задан в .env")
+                raise RuntimeError("не задан ключ API")
             _vertex_client = genai.Client(vertexai=True, api_key=key)
         return _vertex_client
 
@@ -754,6 +778,36 @@ def prepare(img: Image.Image, white_only: bool) -> Image.Image:
     return img
 
 
+class KeyDialog(simpledialog.Dialog):
+    """Ввод ключа API. Сохранённый ключ не показывается, вводимый скрыт точками."""
+
+    def body(self, master):
+        self.attributes("-topmost", True)  # главное окно тоже поверх всех — иначе диалог окажется под ним
+        saved = bool(os.environ.get("GOOGLE_API_KEY"))
+        ttk.Label(master, text="Ключ уже сохранён. Новый заменит его." if saved else "Вставьте ключ API Vertex AI:").pack(anchor="w")
+        self.entry = ttk.Entry(master, show="•", width=48)
+        self.entry.pack(fill="x", pady=(6, 0))
+        self.entry.bind("<Control-KeyPress>", self._paste)
+        return self.entry
+
+    def _paste(self, e):
+        # в русской раскладке Tk не узнаёт Ctrl+V: сверяем код клавиши
+        if e.keycode == 86 and e.keysym.lower() != "v":
+            self.entry.event_generate("<<Paste>>")
+            return "break"
+
+    def buttonbox(self):
+        box = ttk.Frame(self)
+        ttk.Button(box, text="Сохранить", command=self.ok).pack(side="left", padx=5, pady=8)
+        ttk.Button(box, text="Отмена", command=self.cancel).pack(side="left", padx=5, pady=8)
+        self.bind("<Return>", self.ok)
+        self.bind("<Escape>", self.cancel)
+        box.pack()
+
+    def apply(self):
+        self.result = "".join(self.entry.get().split()).strip("\"'")  # при копировании цепляются пробелы и переносы
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -771,6 +825,7 @@ class App:
 
         row = ttk.Frame(frm); row.pack(fill="x")
         ttk.Button(row, text="Выбрать область субтитров", command=self.pick_region).pack(side="left")
+        ttk.Button(row, text="Ключ API", command=self.ask_key).pack(side="right")
         self.region_lbl = ttk.Label(row, text=self.region_text()); self.region_lbl.pack(side="left", padx=8)
 
         grid = ttk.Frame(frm); grid.pack(fill="x", pady=8)
@@ -807,6 +862,16 @@ class App:
                         white_only=self.white.get(), max_speedup=self.max_speedup.get())
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
             json.dump(self.cfg, f, ensure_ascii=False, indent=2)
+
+    def ask_key(self):
+        key = KeyDialog(self.root, "Ключ API").result
+        if not key:
+            return
+        try:
+            save_api_key(key)
+            self.write("Ключ API сохранён.")
+        except OSError as e:
+            self.write(f"Не удалось сохранить ключ: {e}")
 
     def pick_region(self):
         self.root.withdraw()
@@ -850,7 +915,7 @@ class App:
             self.write("Сначала выберите область субтитров.")
             return
         if not os.environ.get("GOOGLE_API_KEY"):
-            self.write("Не задан GOOGLE_API_KEY в файле .env.")
+            self.write("Не задан ключ API: нажмите «Ключ API» и вставьте его.")
             return
         if not any(p.get("vertex_voice_id") for p in VOICE_PROFILES["profiles"].values()):
             self.write("Голоса ещё не созданы: запустите python create_voices.py и откройте SubVoice заново.")

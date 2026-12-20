@@ -39,9 +39,7 @@ SubVoice takes pictures of the subtitle area, recognizes the text with the OCR b
    python -m pip install -r requirements.txt
    ```
 
-3. Copy `.env.example` to `.env` and fill in two values:
-   - `GOOGLE_API_KEY`: a Vertex AI API key from your Google Cloud project
-   - `GOOGLE_CLOUD_PROJECT`: the ID of that project
+3. Copy `.env.example` to `.env` and write the ID of your Google Cloud project after `GOOGLE_CLOUD_PROJECT=`.
 4. Create the voices. This is done once:
 
    ```
@@ -56,14 +54,16 @@ Google bills you for speech under its own prices, so set a budget alert. Never s
 ## First run
 
 1. Start `start.bat`.
-2. Click **Выбрать область субтитров** and drag a rectangle around the place where subtitles appear.
-3. Click **▶ Старт** and go back to the game.
+2. Click **Ключ API**, paste the Vertex AI API key from your Google Cloud project and click **Сохранить**. The key is saved to `.env` and never shown again; to replace it, enter a new one.
+3. Click **Выбрать область субтитров** and drag a rectangle around the place where subtitles appear.
+4. Click **▶ Старт** and go back to the game.
 
 ## The window
 
 | In the program | Meaning |
 |---|---|
 | Выбрать область субтитров | select the subtitle area |
+| Ключ API | save the API key |
 | Скорость речи, % | speech speed |
 | Ускорение при очереди, макс. % | maximum speed-up when lines pile up |
 | Только белый текст | look at white text only, best for games |
@@ -80,7 +80,7 @@ Google bills you for speech under its own prices, so set a budget alert. Never s
 - **The `OCR:` line stays empty**: select the area again, try the game in borderless window mode, or untick **Только белый текст**.
 - **The window does not open**: run `python subvoice.py` in a terminal to see the error.
 - **`Голоса ещё не созданы`**: run `create_voices.py`, see [Installation](#installation).
-- **`Не задан GOOGLE_API_KEY`**: fill in the `.env` file and restart SubVoice.
+- **`Не задан ключ API`**: click **Ключ API** and paste the key.
 
 ## Privacy
 

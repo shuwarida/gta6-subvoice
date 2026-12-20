@@ -84,7 +84,15 @@ Google bills you for speech under its own prices, so set a budget alert. Never s
 
 ## Privacy
 
-Screenshots never leave your computer. The text of the subtitles and the names of the speakers go to Google Cloud. SubVoice keeps no logs or recordings; it only saves your settings (`config.json`) and the voices given to characters (`speakers.json`).
+SubVoice connects only to Google: `aiplatform.googleapis.com` for speech, and also `oauth2.googleapis.com` for signing in when you create voices. It has no server of its own, no analytics and no update checks.
+
+- **Sent to Google, under your own account**: the recognized text, the names of the speakers, the voice descriptions and your key.
+- **Stays on your computer**: screenshots. Text is recognized by Windows, and the pictures are not saved.
+- **Saved next to the program**: settings (`config.json`), the voices given to characters (`speakers.json`) and your key (`.env`, as plain text). There are no logs or recordings.
+
+While SubVoice is running, it reads whatever is inside the selected area, not only the game. Click **■ Стоп** before you open a chat or a document there.
+
+`gcloud auth application-default login` keeps your Google sign-in on the computer. It is needed only to create voices; afterwards you can remove it with `gcloud auth application-default revoke`.
 
 ## License
 

@@ -2,14 +2,12 @@
 import asyncio
 import ctypes
 import difflib
-import hashlib
 import io
 import json
 import os
 import queue
 import re
 import threading
-import wave
 import zlib
 import time
 import tkinter as tk
@@ -65,7 +63,6 @@ load_env()
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 VOICES_PATH = os.path.join(BASE_DIR, "voices.json")  # профили персонажей: голос Gemini + стиль речи
-CACHE_DIR = os.path.join(BASE_DIR, "voice_cache")  # озвученные реплики: <голос>/<хэш>.wav + lines.jsonl с текстами
 SAMPLE_RATE = 24000
 # добавляется к стилю каждого персонажа Gemini: без неё модель играет «кино» — медленно и с паузами
 GEMINI_LIVE_STYLE = ("живая разговорная речь, как у настоящего человека в жизни, а не диктор или актёр озвучки; "
@@ -100,8 +97,6 @@ _LOOKALIKE = [("l<", "к"), ("|<", "к"), ("I<", "к"), ("a", "а"), ("A", "А")
 # в середине (OCR склеил хвост прошлой реплики с новой): только после конца предложения и с заглавной
 SPEAKER_MID_RE = re.compile(rf"[.!?…»\"]\s+([A-ZА-ЯЁ]{_NAME_TAIL})\s*[:：]\s*")
 SPEAKERS_PATH = os.path.join(BASE_DIR, "speakers.json")  # имя → пол; можно править руками
-STATS_PATH = os.path.join(BASE_DIR, "speaker_stats.json")
-TIMELINE_PATH = os.path.join(BASE_DIR, "timeline.jsonl")  # этапы каждой реплики — для водопада (timeline_report.py)  # сколько реплик у какого имени и каким голосом озвучено
 GENDER_MODEL = "gemini-3.5-flash-lite"
 STICKY_SECONDS = 7  # реплика без имени в течение стольких секунд после предыдущей — тот же говорящий
 MALE_NAMES_ON_A = {"никита", "илья", "кузьма", "фома", "лука", "саша", "миша", "гриша", "паша", "дима",
@@ -171,7 +166,6 @@ class SpeakerResolver:
     def __init__(self):
         self._lock = threading.Lock()
         self._pending, self._failed = set(), {}
-        self.stats, self._stats_saved, self._stats_dirty = self._load_stats(), 0.0, False
         try:
             with open(SPEAKERS_PATH, encoding="utf-8") as f:
                 self.known = json.load(f)
@@ -374,48 +368,14 @@ class SpeakerResolver:
         """Встречалось ли имя раньше (важный персонаж, speakers.json или его ошибка OCR)."""
         return bool(self._character(name) or name.lower() in self.known or self._similar_known(name))
 
-    # ---------- статистика по именам ----------
-    def _load_stats(self):
-        try:
-            with open(STATS_PATH, encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {}
-
-    def flush_stats(self):
-        with self._lock:
-            data = json.dumps(self.stats, ensure_ascii=False, indent=2)
-            self._stats_dirty = False
-        try:
-            with open(STATS_PATH + ".tmp", "w", encoding="utf-8") as f:
-                f.write(data)
-            os.replace(STATS_PATH + ".tmp", STATS_PATH)
-        except OSError:
-            pass
-
-    def _count(self, raw, canonical, key, source):
-        now = time.strftime("%Y-%m-%d %H:%M:%S")
-        with self._lock:
-            s = self.stats.setdefault((raw or "—").lower(), {"name": raw or "— (без имени)", "lines": 0, "first_seen": now})
-            s.update(lines=s["lines"] + 1, last_seen=now, canonical=canonical, profile=key, source=source)
-            self._stats_dirty = True
-        if time.time() - self._stats_saved > 5:  # пишем на диск не чаще раза в 5 с (и при выходе)
-            self._stats_saved = time.time()
-            self.flush_stats()
-
     def resolve(self, name):
-        """Возвращает (ключ профиля, пол, источник) и считает реплику в статистике. Никогда не ждёт сети."""
-        key, gender, source, canonical = self._resolve(name)
-        self._count(name, canonical, key, source)
-        return key, gender, source
-
-    def _resolve(self, name):
+        """Возвращает (ключ профиля, пол, источник). Никогда не ждёт сети."""
         profiles = VOICE_PROFILES.get("profiles", {})
         if not name:
-            return "default_male", "male", "нет имени", "— (без имени)"
+            return "default_male", "male", "нет имени"
         key = self._character(name)
         if key:
-            return key, profiles[key].get("gender", "male"), "персонаж", profiles[key]["name"]
+            return key, profiles[key].get("gender", "male"), "персонаж"
         low = name.lower()
         entry = self.known.get(low)
         source = None
@@ -428,12 +388,12 @@ class SpeakerResolver:
                 with self._lock:
                     key = self._assign_profile(entry["name"].lower()) if entry["name"].lower() in self.known else None
             if key in profiles:
-                return key, entry["gender"], source or entry.get("source", ""), entry["name"]
+                return key, entry["gender"], source or entry.get("source", "")
         # новый персонаж: сейчас — угадываем пол и «имя/роль», Gemini спросим в фоне;
         # голос выбираем тем же правилом, каким его потом закрепим, чтобы не менялся после ответа
         self._ask_in_background(name)
         gender, kind = self._guess(name), self._guess_kind(name)
-        return self._pick(name, gender, kind), gender, "по окончанию", name
+        return self._pick(name, gender, kind), gender, "по окончанию"
 
 
 def time_stretch(pcm: bytes, speed: float, sr=SAMPLE_RATE) -> bytes:
@@ -506,54 +466,14 @@ def _quiet_cut(buf: bytes, end: int, search=0.4, sr=SAMPLE_RATE) -> int:
     return (start + int(np.argmin(e)) * step + step // 2) * 2
 
 
-class LineCache:
-    """Кэш озвучки: одинаковая реплика тем же голосом и стилем повторно не синтезируется."""
-
-    _lock = threading.Lock()
-
-    def __init__(self, voice_key, text, params):
-        norm = re.sub(r"\s+", " ", text).strip().lower().replace("ё", "е")
-        digest = hashlib.sha1(json.dumps([norm, params], ensure_ascii=False).encode("utf-8")).hexdigest()[:20]
-        self.dir = os.path.join(CACHE_DIR, re.sub(r"[^\w.-]", "_", voice_key))
-        self.path = os.path.join(self.dir, digest + ".wav")
-        self.text, self.params = text, params
-
-    def exists(self):
-        return os.path.isfile(self.path)
-
-    def save(self, pcm):
-        os.makedirs(self.dir, exist_ok=True)
-        tmp = self.path + ".tmp"
-        with wave.open(tmp, "wb") as w:
-            w.setnchannels(1); w.setsampwidth(2); w.setframerate(SAMPLE_RATE); w.writeframes(pcm)
-        os.replace(tmp, self.path)
-        entry = {"file": os.path.basename(self.path), "text": self.text, "params": self.params,
-                 "seconds": round(len(pcm) / 2 / SAMPLE_RATE, 2), "created": time.strftime("%Y-%m-%d %H:%M:%S")}
-        with self._lock, open(os.path.join(self.dir, "lines.jsonl"), "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-
-
 class StreamSpeech:
     """Потоковый синтез: PCM 24 кГц приходит кусками, играть можно до окончания генерации.
-    Скачивание всегда доводится до конца и сохраняется в кэш — даже если фразу выкинули из очереди."""
+    Синтез начинается сразу при создании, параллельно с речью, которая звучит сейчас."""
 
-    def __init__(self, cache: LineCache):
-        self.t = {"request": time.time()}  # отметки этапов для таймлайна (timeline.jsonl)
-        self.audio_sec, self.attempts = 0.0, 0
+    def __init__(self):
         self.chunks = queue.Queue()
         self.cancel = threading.Event()
-        self.cache = cache
-        self.from_cache = cache.exists()
-        if self.from_cache:
-            with wave.open(cache.path, "rb") as w:
-                pcm = w.readframes(w.getnframes())
-            for i in range(0, len(pcm), 9600):
-                self.chunks.put(pcm[i:i + 9600])
-            self.chunks.put(None)
-            self.audio_sec = len(pcm) / 2 / SAMPLE_RATE
-            self.t["first_audio"] = self.t["synth_done"] = time.time()
-        else:
-            threading.Thread(target=self._fetch, daemon=True).start()
+        threading.Thread(target=self._fetch, daemon=True).start()
 
     def _pcm_stream(self):
         raise NotImplementedError
@@ -561,29 +481,24 @@ class StreamSpeech:
     RETRIES = 4  # при ошибке API (429 лимит, 5xx, обрыв сети) пробуем ещё, чтобы не терять фразу
 
     def _fetch(self):
-        pcm, rest = bytearray(), b""
+        started, rest = False, b""
         try:
             for attempt in range(self.RETRIES):
-                self.attempts = attempt + 1
                 try:
                     for chunk in self._pcm_stream():
                         chunk = rest + chunk
                         n = len(chunk) // 2 * 2  # 16-бит сэмплы: не режем посередине
                         rest = chunk[n:]
+                        if self.cancel.is_set():
+                            return
                         if n:
-                            self.t.setdefault("first_audio", time.time())
-                            pcm += chunk[:n]
-                            if not self.cancel.is_set():
-                                self.chunks.put(chunk[:n])
+                            started = True
+                            self.chunks.put(chunk[:n])
                     break
                 except Exception:
-                    if pcm or attempt == self.RETRIES - 1:  # звук уже пошёл — повтор дал бы задвоение
+                    if started or attempt == self.RETRIES - 1:  # звук уже пошёл — повтор дал бы задвоение
                         raise
                     time.sleep(1.5 * 2 ** attempt)
-            self.t["synth_done"] = time.time()
-            self.audio_sec = len(pcm) / 2 / SAMPLE_RATE
-            if pcm:
-                self.cache.save(bytes(pcm))
         except Exception as e:
             self.chunks.put(e)
         finally:
@@ -599,25 +514,16 @@ class StreamSpeech:
 
     def play(self, speed=1.0):
         """Играет по мере поступления: ужимает длинные паузы и ускоряет блоками, разрезая их в тихих местах."""
-        self.proc_sec = 0.0
         with sd.RawOutputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16") as out:
-            self.t["stream_open"] = time.time()
 
             def emit(pcm):
-                t = time.time()
-                self.t.setdefault("block_ready", t)  # первый блок набран — дальше обработка и звук
                 pcm = time_stretch(shrink_pauses(pcm), speed)
-                self.proc_sec += time.time() - t
                 for i in range(0, len(pcm), 9600):
                     if self.cancel.is_set():
                         return
-                    self.t.setdefault("play_start", time.time())
                     out.write(pcm[i:i + 9600])
 
-            try:
-                self._play_blocks(emit)
-            finally:
-                self.t["play_end"] = time.time()
+            self._play_blocks(emit)
 
     def _play_blocks(self, emit):
         buf = bytearray()
@@ -661,17 +567,6 @@ def vertex_client():
 
 class GeminiLimited(Exception):
     pass
-
-
-ERROR_LOG = os.path.join(BASE_DIR, "subvoice_errors.log")  # полный текст ответов API при ошибках
-
-
-def log_error(msg):
-    try:
-        with open(ERROR_LOG, "a", encoding="utf-8") as f:
-            f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n")
-    except OSError:
-        pass
 
 
 class GeminiQuota:
@@ -766,15 +661,7 @@ class GeminiSpeech(StreamSpeech):
         self.style = "; ".join(s for s in (profile.get("style", ""), GEMINI_LIVE_STYLE) if s)
         self.on_route = on_route
         self.wait_budget = wait_budget
-        self.model_used = None
-        # у каждой модели своя запись кэша
-        self.caches = {r["id"]: LineCache(f"gemini_{profile_key}", text, ["vertex", r["model"], self.voice_id, self.style])
-                       for r in ROUTES}
-        super().__init__(next((c for c in self.caches.values() if c.exists()), self.caches[ROUTES[0]["id"]]))
-
-    def route_label(self):
-        """Чем озвучена реплика: id маршрута."""
-        return self.model_used or next((rid for rid, c in self.caches.items() if c is self.cache), "?")
+        super().__init__()
 
     def _pcm_stream(self):
         tried, why = set(), None
@@ -782,8 +669,6 @@ class GeminiSpeech(StreamSpeech):
             rid = route["id"]
             tried.add(rid)
             try:
-                self.cache, self.model_used = self.caches[rid], rid
-                self.t["route"] = time.time()
                 if rid != ROUTES[0]["id"] and self.on_route:
                     self.on_route(rid, why or GeminiQuota.status())
                 yield from self._vertex_stream(route)
@@ -804,7 +689,6 @@ class GeminiSpeech(StreamSpeech):
             speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(voice=self.voice_id)))
         try:
             client = vertex_client()
-            self.t["sent"] = time.time()
             stream = client.models.generate_content_stream(
                 model=route["model"], contents=[types.Content(role="user", parts=[part])], config=config)
             for chunk in stream:
@@ -819,9 +703,7 @@ class GeminiSpeech(StreamSpeech):
                 daily = "PerDay" in text or "per_day" in text
                 delay = _retry_delay(text, DAILY_COOLDOWN if daily else COOLDOWN)
                 GeminiQuota.block(rid, delay, daily)
-                log_error(f"{rid} 429 ({'дневной' if daily else 'временный'} лимит, пауза {delay:.0f} с): {text}")
                 raise GeminiLimited(f"{rid}: " + (f"дневной лимит, до сброса {delay / 3600:.1f} ч" if daily else "429"))
-            log_error(f"{rid} {e.code}: {text}")
             if not ok and e.code >= 500:  # сбой сервиса до начала звука — пусть попробует следующий маршрут
                 GeminiQuota.block(rid, COOLDOWN)
                 raise GeminiLimited(f"{rid}: ошибка {e.code}")
@@ -889,8 +771,6 @@ class App:
 
         row = ttk.Frame(frm); row.pack(fill="x")
         ttk.Button(row, text="Выбрать область субтитров", command=self.pick_region).pack(side="left")
-        ttk.Button(row, text="Отчёт по именам", command=self.open_report).pack(side="right")
-        ttk.Button(row, text="Таймлайн", command=self.open_timeline).pack(side="right", padx=(0, 6))
         self.region_lbl = ttk.Label(row, text=self.region_text()); self.region_lbl.pack(side="left", padx=8)
 
         grid = ttk.Frame(frm); grid.pack(fill="x", pady=8)
@@ -983,31 +863,7 @@ class App:
     def on_close(self):
         self.running = False
         self.save_config()
-        if getattr(self, "speakers", None):
-            self.speakers.flush_stats()
         self.root.destroy()
-
-    def open_report(self):
-        """Сохраняет свежую статистику и открывает отчёт speaker_report.md."""
-        if getattr(self, "speakers", None):
-            self.speakers.flush_stats()
-        try:
-            import speaker_report
-            path = speaker_report.build()
-            os.startfile(path)
-            self.write(f"Отчёт: {path}")
-        except Exception as e:
-            self.write(f"Ошибка отчёта: {e}")
-
-    def open_timeline(self):
-        """Открывает водопад этапов озвучки (timeline.html) по данным timeline.jsonl."""
-        try:
-            import timeline_report
-            path = timeline_report.build()
-            os.startfile(path)
-            self.write(f"Таймлайн: {path}")
-        except Exception as e:
-            self.write(f"Ошибка таймлайна: {e}")
 
     # ---------- workers ----------
     def ocr_loop(self):
@@ -1020,51 +876,36 @@ class App:
             self.write(f"Ошибка OCR: {e}"); self.running = False; return
         self.write("Слежу за субтитрами…")
         prev, stable, recent = "", 0, []
-        seen, last_t0 = {}, 0.0  # seen — тайминги кадра, где текст появился; last_t0 — начало прошлого кадра
         with mss.MSS() as sct:
             while self.running:
                 t0 = time.time()
                 shot = sct.grab(self.cfg["region"])
                 img = Image.frombytes("RGB", shot.size, shot.rgb)
-                t_grab = time.time()
                 try:
-                    pic = prepare(img, self.white.get())
-                    t_prep = time.time()
-                    text = clean(await ocr.read(pic))
+                    text = clean(await ocr.read(prepare(img, self.white.get())))
                 except Exception as e:
-                    self.write(f"Ошибка OCR: {e}"); text = ""; t_prep = time.time()
-                t_ocr = time.time()
-                frame = {"t0": t0, "grab": t_grab - t0, "prep": t_prep - t_grab, "ocr": t_ocr - t_prep, "end": t_ocr}
+                    self.write(f"Ошибка OCR: {e}"); text = ""
                 self.root.after(0, lambda t=text: self.seen_lbl.config(text=f"OCR: {t or '—'}"))
 
                 # фраза должна продержаться 2 кадра подряд (не ловим анимацию появления)
                 if text and similar(text, prev) > 0.9:
                     stable += 1
                 else:
-                    stable, prev, seen = 0, text, dict(frame, prev_t0=last_t0)
-                last_t0 = t0
+                    stable, prev = 0, text
                 # повтор сравниваем без имени: у «Мэнди: Да.» и «Мэнди: Нет.» общий префикс завышает сходство
                 body = split_speaker(prev)[1] if prev else ""
                 if body and stable == 1 and all(similar(body, r) < 0.75 for r in recent):
                     recent = (recent + [body])[-6:]
-                    # этапы OCR для таймлайна: кадр, где текст появился, и подтверждающий кадр
-                    ocr_meta = {"t_prev_frame": seen["prev_t0"], "t_seen": seen["t0"],
-                                "ocr1_grab": seen["grab"], "ocr1_prep": seen["prep"], "ocr1_ocr": seen["ocr"],
-                                "t_ocr1_end": seen["end"], "t_confirm": t0,
-                                "ocr2_grab": frame["grab"], "ocr2_prep": frame["prep"], "ocr2_ocr": frame["ocr"],
-                                "t_ocr2_end": frame["end"], "t_queued": time.time()}
-                    self.text_q.put((prev, ocr_meta))
+                    self.text_q.put(prev)
                 await asyncio.sleep(max(0.02, self.cfg["scan_interval"] - (time.time() - t0)))
         self.write("Остановлено.")
 
     def speech_worker(self):
-        speakers = self.speakers = SpeakerResolver()
+        speakers = SpeakerResolver()
         last_speaker, last_t = None, 0.0
         while True:
             # имя перед двоеточием не произносим
-            raw, ocr_meta = self.text_q.get()
-            t_worker = time.time()
-            speaker, text = split_speaker(raw, is_known=speakers.is_known)
+            speaker, text = split_speaker(self.text_q.get(), is_known=speakers.is_known)
             # реплика без имени вскоре после реплики с именем — обычно продолжение того же говорящего
             now, continued = time.time(), False
             if speaker:
@@ -1077,49 +918,27 @@ class App:
             if not text.strip():  # «Джейсон:» без текста — реплика ещё не появилась целиком
                 continue
             try:
-                voice, gender, source = speakers.resolve(speaker)
-                t_resolved = time.time()
+                voice, _, source = speakers.resolve(speaker)
                 if continued:
                     source = "продолжение"
                 who = f"[{speaker or '—'} → {VOICE_PROFILES['profiles'][voice]['name']}, {source}] "
-                # синтез стартует сразу, параллельно с текущей речью; повторную реплику берём из кэша.
+                # синтез стартует сразу, параллельно с текущей речью.
                 # реплика зазвучит только после тех, что уже в очереди, — столько и можем ждать лучшую модель
                 budget = max(0.0, self.ahead_chars / CHARS_PER_SEC - SYNTH_MARGIN)
                 speech = GeminiSpeech(text, voice, wait_budget=budget,
                                       on_route=lambda m, why, t=text: self.write(f"   ⚠ {m} ({why}): {t[:40]}"))
-                speech.meta = dict(ocr_meta, text=text, speaker=speaker, voice=voice, engine="gemini",
-                                   t_worker=t_worker, t_resolved=t_resolved, ahead_chars=self.ahead_chars)
                 # фразы не выкидываем: если озвучка отстаёт, очередь просто растёт и проигрывается по порядку
                 with self.ahead_lock:
                     self.ahead_chars += len(text)
-                speech.t["put"] = time.time()
                 self.audio_q.put((speech, len(text)))
                 lag = f"  (в очереди: {self.audio_q.qsize()})" if self.audio_q.qsize() > 1 else ""
-                self.write(f"{'♻' if speech.from_cache else '→'} {who}{text}{lag}")
+                self.write(f"→ {who}{text}{lag}")
             except Exception as e:
                 self.write(f"Ошибка озвучки: {e}")
-
-    @staticmethod
-    def _log_timeline(speech, t_dequeued, speed, backlog):
-        """Одна строка timeline.jsonl на реплику: все отметки времени её пути от экрана до динамика."""
-        meta = getattr(speech, "meta", None)
-        if not meta:
-            return
-        rec = dict(meta, t_dequeued=t_dequeued, speed=round(speed, 2), backlog=backlog,
-                   from_cache=speech.from_cache, attempts=speech.attempts, audio_sec=round(speech.audio_sec, 2),
-                   cancelled=speech.cancel.is_set(), proc_sec=round(getattr(speech, "proc_sec", 0.0), 4),
-                   route=speech.route_label(),
-                   **{f"t_{k}": v for k, v in speech.t.items()})
-        try:
-            with open(TIMELINE_PATH, "a", encoding="utf-8") as f:
-                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        except OSError:
-            pass
 
     def play_worker(self):
         while True:
             speech, chars = self.audio_q.get()
-            t_dequeued, speed, backlog = time.time(), 1.0, 0
             try:
                 # каждая фраза в очереди ускоряет речь на SPEEDUP_STEP%, но не больше выставленного максимума
                 backlog = self.audio_q.qsize()
@@ -1133,7 +952,6 @@ class App:
             except Exception as e:
                 self.write(f"Ошибка воспроизведения: {e}")
             finally:
-                self._log_timeline(speech, t_dequeued, speed, backlog)
                 speech.cancel.set()
                 with self.ahead_lock:
                     self.ahead_chars = max(0, self.ahead_chars - chars)

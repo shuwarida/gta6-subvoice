@@ -15,7 +15,6 @@ SubVoice takes pictures of the subtitle area, recognizes the text with the OCR b
 - Picks a voice by the name before the colon (`Джейсон: …`). 19 story characters have a voice of their own, other named characters get one from a pool of 15, and nameless roles share 6 more.
 - Tolerates OCR mistakes in names.
 - Starts playing a line before it is fully synthesized, and speeds up when lines pile up.
-- Keeps spoken lines on disk, so a repeated line plays at once and is not paid for again.
 - Switches to a lighter Gemini model by itself when the main one is overloaded, then goes back.
 
 ## Requirements
@@ -50,7 +49,7 @@ SubVoice takes pictures of the subtitle area, recognizes the text with the OCR b
    python create_voices.py
    ```
 
-`voices.json` describes 40 voices in words. Gemini voices belong to the project that made them, so everyone creates their own from these descriptions. Samples are saved to `voice_samples`. If some voices fail, run the script again: it only makes the missing ones. A character without a voice is skipped, with a message in the log.
+`voices.json` describes 40 voices in words. Gemini voices belong to the project that made them, so everyone creates their own from these descriptions. If some voices fail, run the script again: it only makes the missing ones. A character without a voice is skipped, with a message in the log.
 
 Google bills you for speech under its own prices, so set a budget alert. Never show your `.env` file to anyone.
 
@@ -65,8 +64,6 @@ Google bills you for speech under its own prices, so set a budget alert. Never s
 | In the program | Meaning |
 |---|---|
 | Выбрать область субтитров | select the subtitle area |
-| Таймлайн | chart of the delays for each line (main model only) |
-| Отчёт по именам | report on who spoke and with which voice |
 | Скорость речи, % | speech speed |
 | Ускорение при очереди, макс. % | maximum speed-up when lines pile up |
 | Только белый текст | look at white text only, best for games |
@@ -84,15 +81,10 @@ Google bills you for speech under its own prices, so set a budget alert. Never s
 - **The window does not open**: run `python subvoice.py` in a terminal to see the error.
 - **`Голоса ещё не созданы`**: run `create_voices.py`, see [Installation](#installation).
 - **`Не задан GOOGLE_API_KEY`**: fill in the `.env` file and restart SubVoice.
-- **Gemini errors**: the full replies are in `subvoice_errors.log`.
 
 ## Privacy
 
-Screenshots never leave your computer. The text of the subtitles and the names of the speakers go to Google Cloud.
-
-## For developers
-
-`python bench_pipeline.py <folder>` measures the whole path from subtitle to sound without the game. It needs a selected subtitle area, created voices and the key, and it makes paid requests.
+Screenshots never leave your computer. The text of the subtitles and the names of the speakers go to Google Cloud. SubVoice keeps no logs or recordings; it only saves your settings (`config.json`) and the voices given to characters (`speakers.json`).
 
 ## License
 

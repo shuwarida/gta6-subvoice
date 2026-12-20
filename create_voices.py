@@ -1,18 +1,16 @@
 """Создаёт на Vertex AI голоса (Voice Design) для профилей из voices.json, у которых их ещё нет.
 
 Нужны GOOGLE_CLOUD_PROJECT в .env и разовый вход Google: gcloud auth application-default login
-(API-ключ для создания голосов не принимается). Пробные записи кладутся в voice_samples/<профиль>.wav.
+(API-ключ для создания голосов не принимается). ID созданных голосов записываются в voices.json.
 
 Запуск: python create_voices.py [профиль ...]   (без профилей — все, у кого нет голоса)
 """
-import base64
 import json
 import os
 import sys
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 VOICES_PATH = os.path.join(BASE, "voices.json")
-SAMPLES = os.path.join(BASE, "voice_samples")
 
 
 def load_env():
@@ -26,12 +24,6 @@ def load_env():
         pass
 
 
-def save_sample(name, data):
-    os.makedirs(SAMPLES, exist_ok=True)
-    with open(os.path.join(SAMPLES, name), "wb") as f:
-        f.write(data if isinstance(data, bytes) else base64.b64decode(data))
-
-
 def create_voice(key, p):
     from google import genai
     env_keys = {k: os.environ.pop(k) for k in ("GOOGLE_API_KEY", "GEMINI_API_KEY") if k in os.environ}
@@ -42,11 +34,7 @@ def create_voice(key, p):
             "language_code": "ru-RU", "prompted": {"input": p["description"]}})
     finally:
         os.environ.update(env_keys)
-    d = v.model_dump()
-    sa = d.get("sample_audio") or {}
-    if sa.get("data"):
-        save_sample(f"{key}.wav", sa["data"])
-    return d["id"]
+    return v.model_dump()["id"]
 
 
 def main():

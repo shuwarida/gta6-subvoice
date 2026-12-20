@@ -136,7 +136,6 @@ def main():
     root = tk.Tk()
     root.withdraw()
     app = sv.App(root)
-    app.voice.set(sv.AUTO_VOICE)
 
     def drive():
         global T0

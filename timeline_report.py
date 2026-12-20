@@ -1,8 +1,7 @@
 """Водопад этапов озвучки: от появления субтитра на экране до конца звучания, по каждой реплике.
 
 Источник — timeline.jsonl (пишет SubVoice при воспроизведении каждой реплики). Учитываются только реплики
-основной модели (первый маршрут в voices.json → gemini_routes), в том числе взятые из её кэша; запасные
-маршруты Gemini и OpenAI отбрасываются. Результат — timeline.html рядом со скриптом.
+основной модели, в том числе взятые из её кэша; реплики запасной модели отбрасываются. Результат — timeline.html рядом со скриптом.
 
 Запуск: python timeline_report.py   (или кнопка «Таймлайн» в SubVoice)
 """
@@ -13,15 +12,7 @@ import time
 BASE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(BASE, "timeline.jsonl")
 OUT = os.path.join(BASE, "timeline.html")
-
-
-def primary_route():
-    try:
-        with open(os.path.join(BASE, "voices.json"), encoding="utf-8") as f:
-            routes = json.load(f).get("gemini_routes") or []
-        return routes[0]["id"] if routes else "vertex-flash"
-    except Exception:
-        return "vertex-flash"
+PRIMARY = "vertex-flash"  # id основной модели, первый в ROUTES (subvoice.py)
 
 
 def load():
@@ -39,7 +30,7 @@ def load():
 
 
 def build(path=OUT):
-    primary = primary_route()
+    primary = PRIMARY
     rows = load()
     kept = [r for r in rows if r.get("route") == primary and r.get("t_seen")]
     data = {"primary": primary, "total": len(rows), "excluded": len(rows) - len(kept),

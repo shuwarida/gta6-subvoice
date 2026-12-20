@@ -1,6 +1,5 @@
-"""SubVoice: читает русские субтитры с экрана (Windows OCR) и озвучивает их по очереди."""
+"""SubVoice: читает русские субтитры с экрана (Windows OCR) и озвучивает их по очереди голосами Gemini (Vertex AI)."""
 import asyncio
-import base64
 import ctypes
 import difflib
 import hashlib
@@ -9,27 +8,21 @@ import json
 import os
 import queue
 import re
-import tempfile
 import threading
 import wave
 import zlib
-import winsound
 import time
 import tkinter as tk
 from tkinter import ttk
 
-import edge_tts
 import mss
 import numpy as np
-import requests
 import sounddevice as sd
 from PIL import Image, ImageOps
-from playsound3 import playsound
 from winrt.windows.globalization import Language
 from winrt.windows.graphics.imaging import BitmapDecoder
 from winrt.windows.media.ocr import OcrEngine
-from winrt.windows.media.speechsynthesis import SpeechSynthesizer
-from winrt.windows.storage.streams import DataReader, DataWriter, InMemoryRandomAccessStream
+from winrt.windows.storage.streams import DataWriter, InMemoryRandomAccessStream
 
 try:  # физические пиксели, чтобы область совпадала со скриншотом при масштабе 125%/150%
     ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -37,20 +30,8 @@ except Exception:
     pass
 
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
-# ("win", имя голоса Windows) — синтез ~10 мс, офлайн; ("edge", id) — красивее, но 1–5 с на фразу и нужен интернет
-VOICES = {
-    "OpenAI Ash (муж.) — живой": ("openai", "ash"),
-    "OpenAI Onyx (муж., низкий) — живой": ("openai", "onyx"),
-    "OpenAI Coral (жен.) — живой": ("openai", "coral"),
-    "OpenAI Nova (жен.) — живой": ("openai", "nova"),
-    "Ирина — быстро, офлайн": ("win", "Microsoft Irina"),
-    "Павел — быстро, офлайн": ("win", "Microsoft Pavel"),
-    "Светлана — красиво, медленно": ("edge", "ru-RU-SvetlanaNeural"),
-    "Дмитрий — красиво, медленно": ("edge", "ru-RU-DmitryNeural"),
-}
 DEFAULTS = {
-    "region": None, "voice": "Авто: голос по имени говорящего (Gemini)",
-    "rate": 25, "scan_interval": 0.2, "white_only": True, "max_speedup": 45,
+    "region": None, "rate": 25, "scan_interval": 0.2, "white_only": True, "max_speedup": 45,
 }
 
 
@@ -61,15 +42,13 @@ def load_config():
             cfg.update(json.load(f))
     except Exception:
         pass
-    for old_key in ("source", "translator", "interval", "max_queue"):
+    for old_key in ("source", "translator", "interval", "max_queue", "voice"):
         cfg.pop(old_key, None)
-    if cfg["voice"] not in VOICES:
-        cfg["voice"] = DEFAULTS["voice"]
     return cfg
 
 
 def load_env():
-    """Читает .env рядом со скриптом (OPENAI_API_KEY=...) без лишних зависимостей."""
+    """Читает .env рядом со скриптом (GOOGLE_API_KEY=...) без лишних зависимостей."""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
     try:
         with open(path, encoding="utf-8") as f:
@@ -84,14 +63,6 @@ def load_env():
 load_env()
 
 
-_http = requests.Session()  # keep-alive: не открываем TLS-соединение на каждую фразу
-
-
-OPENAI_TTS_MODEL = "gpt-4o-mini-tts"
-TTS_INSTRUCTIONS = (
-    "Ты актёр русского дубляжа криминального боевика. Говори естественно, разговорно и эмоционально, "
-    "передавай интонацию реплики (злость, сарказм, страх), без дикторской манерности. Темп: {pace}."
-)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 VOICES_PATH = os.path.join(BASE_DIR, "voices.json")  # профили персонажей: голос Gemini + стиль речи
 CACHE_DIR = os.path.join(BASE_DIR, "voice_cache")  # озвученные реплики: <голос>/<хэш>.wav + lines.jsonl с текстами
@@ -114,10 +85,6 @@ def load_voices():
 
 
 VOICE_PROFILES = load_voices()
-AUTO_VOICE = "Авто: голос по имени говорящего (Gemini)"
-VOICES = {AUTO_VOICE: ("auto", None), **VOICES}
-for _key, _p in VOICE_PROFILES.get("profiles", {}).items():
-    VOICES[f"Gemini: {_p['name']}"] = ("gemini", _key)
 
 # «Франклин: текст» / «Сотрудник полиции: текст» → имя + реплика. Имя — до 3 слов, сразу за ним двоеточие.
 _NAME_TAIL = r"[\w'’-]*(?:\s+[\w'’-]+){0,2}"  # остаток первого слова + ещё до 2 слов
@@ -135,7 +102,7 @@ SPEAKER_MID_RE = re.compile(rf"[.!?…»\"]\s+([A-ZА-ЯЁ]{_NAME_TAIL})\s*[:：
 SPEAKERS_PATH = os.path.join(BASE_DIR, "speakers.json")  # имя → пол; можно править руками
 STATS_PATH = os.path.join(BASE_DIR, "speaker_stats.json")
 TIMELINE_PATH = os.path.join(BASE_DIR, "timeline.jsonl")  # этапы каждой реплики — для водопада (timeline_report.py)  # сколько реплик у какого имени и каким голосом озвучено
-GENDER_MODEL = "gemini-flash-lite-latest"
+GENDER_MODEL = "gemini-3.5-flash-lite"
 STICKY_SECONDS = 7  # реплика без имени в течение стольких секунд после предыдущей — тот же говорящий
 MALE_NAMES_ON_A = {"никита", "илья", "кузьма", "фома", "лука", "саша", "миша", "гриша", "паша", "дима",
                    "вова", "лёша", "леша", "женя", "коля", "толя", "ваня", "петя", "федя", "сеня", "юра"}
@@ -239,22 +206,23 @@ class SpeakerResolver:
     @staticmethod
     def _ask_gemini(name):
         """Возвращает (пол, вид): пол male/female/unknown, вид name (собственное имя) или role (безымянная роль)."""
-        body = {"contents": [{"parts": [{"text":
-                    "Это имя или роль говорящего персонажа из русских субтитров видеоигры (вероятно, GTA). "
-                    "Определи пол персонажа, учитывая известных персонажей игры. Если это роль или профессия, а не имя, "
-                    "определи пол по грамматическому роду слова (сотрудник — male, сотрудница — female). "
-                    "kind: name — у персонажа собственное имя или прозвище (Брайан, Мэнди, Пилот Пит); "
-                    "role — безымянная роль или описание (Сотрудник полиции, Незнакомец, Охранник, Местная жительница). "
-                    f"Имя: «{name}»"}]}],
-                "generationConfig": {"responseMimeType": "application/json", "responseSchema": {
+        from google.genai import types
+        r = vertex_client().models.generate_content(
+            model=GENDER_MODEL,
+            contents="Это имя или роль говорящего персонажа из русских субтитров видеоигры (вероятно, GTA). "
+                     "Определи пол персонажа, учитывая известных персонажей игры. Если это роль или профессия, а не имя, "
+                     "определи пол по грамматическому роду слова (сотрудник — male, сотрудница — female). "
+                     "kind: name — у персонажа собственное имя или прозвище (Брайан, Мэнди, Пилот Пит); "
+                     "role — безымянная роль или описание (Сотрудник полиции, Незнакомец, Охранник, Местная жительница). "
+                     f"Имя: «{name}»",
+            config=types.GenerateContentConfig(
+                http_options=types.HttpOptions(timeout=15000),
+                response_mime_type="application/json",
+                response_schema={
                     "type": "OBJECT", "required": ["gender", "kind"],
                     "properties": {"gender": {"type": "STRING", "enum": ["male", "female", "unknown"]},
-                                   "kind": {"type": "STRING", "enum": ["name", "role"]}}}}}
-        r = _http.post(f"https://generativelanguage.googleapis.com/v1beta/models/{GENDER_MODEL}:generateContent",
-                       json=body, timeout=8, headers={"x-goog-api-key": os.environ.get("GEMINI_API_KEY", "")})
-        r.raise_for_status()
-        parts = r.json()["candidates"][0]["content"]["parts"]
-        ans = json.loads(next(p["text"] for p in parts if "text" in p))
+                                   "kind": {"type": "STRING", "enum": ["name", "role"]}}}))
+        ans = json.loads(r.text)
         return ans["gender"], ans.get("kind", "name")
 
     @staticmethod
@@ -665,50 +633,13 @@ class StreamSpeech:
             emit(bytes(buf))
 
 
-def openai_request(text, voice, rate_pct):
-    """Тело запроса OpenAI TTS и ключ кэша для него."""
-    pace = "очень быстрый" if rate_pct >= 40 else "быстрый" if rate_pct >= 10 else "обычный"
-    body = {"model": OPENAI_TTS_MODEL, "voice": voice, "input": text, "response_format": "pcm",
-            "instructions": TTS_INSTRUCTIONS.format(pace=pace)}
-    return body, LineCache(f"openai_{voice}", text, [OPENAI_TTS_MODEL, body["instructions"]])
-
-
-def openai_stream(body):
-    with _http.post("https://api.openai.com/v1/audio/speech", json=body, stream=True, timeout=30,
-                    headers={"Authorization": f"Bearer {os.environ.get('OPENAI_API_KEY', '')}"}) as r:
-        if not r.ok:
-            raise RuntimeError(f"OpenAI TTS {r.status_code}: {r.text[:200]}")
-        yield from r.iter_content(4800)
-
-
-class OpenAiSpeech(StreamSpeech):
-    def __init__(self, text, voice, rate_pct):
-        self.body, cache = openai_request(text, voice, rate_pct)
-        super().__init__(cache)
-
-    def _pcm_stream(self):
-        yield from openai_stream(self.body)
-
-
-# Запасной голос OpenAI, когда все маршруты Gemini упёрлись в лимит: подбирается по полу персонажа
-OPENAI_FALLBACK_VOICE = {"male": "ash", "female": "coral"}
-GEMINI_COOLDOWN_DEFAULT = 60  # сек.; если Google прислал retryDelay — берём его
-VERTEX_COOLDOWN_DEFAULT = 10  # сек.; у Vertex 429 — временная перегрузка, а не исчерпанная квота
-# Маршруты синтеза по убыванию приоритета. У каждого маршрута свои лимиты, поэтому при нехватке
-# идём к следующему. Голоса у Vertex и AI Studio разные (голоса не переносятся между сервисами):
-# provider=vertex берёт voice_id из profile["vertex_voice_id"], aistudio — из profile["voice_id"].
-# rpm: null — своего лимита в минуту нет (Vertex), число — лимит тарифа AI Studio (Tier 1 = 10).
-DEFAULT_GEMINI_ROUTES = [
-    {"id": "vertex-flash", "provider": "vertex", "model": "gemini-3.8-flash-tts", "rpm": None},
-    {"id": "vertex-lite", "provider": "vertex", "model": "gemini-3.8-flash-lite-tts", "rpm": None},
-    {"id": "aistudio-flash", "provider": "aistudio", "model": "gemini-3.8-flash-tts", "rpm": 10},
-    {"id": "aistudio-lite", "provider": "aistudio", "model": "gemini-3.8-flash-lite-tts", "rpm": 10},
+COOLDOWN = 10         # сек.: пауза маршрута после 429 или сбоя, если Google не прислал retryDelay
+DAILY_COOLDOWN = 60   # то же для дневного лимита
+# Модели Vertex AI по убыванию приоритета: если основная перегружена, реплику озвучит запасная тем же голосом
+ROUTES = [
+    {"id": "vertex-flash", "model": "gemini-3.8-flash-tts"},
+    {"id": "vertex-lite", "model": "gemini-3.8-flash-lite-tts"},
 ]
-VOICE_FIELD = {"vertex": "vertex_voice_id", "aistudio": "voice_id"}
-
-
-def gemini_routes():
-    return VOICE_PROFILES.get("gemini_routes", DEFAULT_GEMINI_ROUTES)
 
 
 _vertex_client = None
@@ -744,50 +675,40 @@ def log_error(msg):
 
 
 class GeminiQuota:
-    """Умная ротация маршрутов: Vertex Flash → Vertex Lite → AI Studio Flash → AI Studio Lite → OpenAI,
-    с возвратом на лучший маршрут как можно раньше.
-    - свой учёт запросов за минуту по маршрутам с лимитом (не ждём 429, знаем, когда освободится слот);
-    - если лучший маршрут освободится раньше, чем реплика должна зазвучать, — ждём его, а не берём худший;
-    - после 429 маршрут отдыхает не дольше минуты, затем его проверяет ОДИН пробный запрос:
-      прошёл — все реплики возвращаются на него, снова 429 — ещё пауза. Дневной лимит — ждём сброса."""
+    """Переключение моделей: Flash → Lite, с возвратом на лучшую как можно раньше.
+    - если лучшая модель освободится раньше, чем реплика должна зазвучать, — ждём её, а не берём худшую;
+    - после 429 модель отдыхает не дольше минуты, затем её проверяет ОДИН пробный запрос:
+      прошёл — все реплики возвращаются на неё, снова 429 — ещё пауза. Дневной лимит — ждём сброса."""
 
     MAX_COOLDOWN = 60      # сек.: дольше не ждём, а пробуем снова (кроме дневного лимита)
     _lock = threading.Lock()
-    _sent = {}             # маршрут → времена запросов за последнюю минуту
     _cooldown = {}         # маршрут → до какого момента не трогать (после 429)
     _probing = set()       # маршруты, по которым сейчас идёт пробный запрос после паузы
 
     @classmethod
-    def _wait_for(cls, r, now):
+    def _wait_for(cls, rid, now):
         """Через сколько секунд маршрут сможет принять запрос (0 — сейчас, inf — неизвестно)."""
-        rid = r["id"]
         if rid in cls._probing:
             return float("inf")  # ждём результата пробного запроса
-        sent = cls._sent[rid] = [t for t in cls._sent.get(rid, []) if now - t < 60]
-        free_at = cls._cooldown.get(rid, 0)
-        rpm = r.get("rpm")
-        if rpm and len(sent) >= rpm:
-            free_at = max(free_at, sent[len(sent) - rpm] + 60)
-        return max(0.0, free_at - now)
+        return max(0.0, cls._cooldown.get(rid, 0) - now)
 
     @classmethod
-    def acquire(cls, routes, skip=(), max_wait=0.0):
-        """Берёт лучший доступный маршрут из routes. Если он освободится в пределах max_wait — ждёт его.
-        Возвращает маршрут (запрос уже засчитан) или None — тогда идём в OpenAI."""
+    def acquire(cls, skip=(), max_wait=0.0):
+        """Берёт лучший доступный маршрут. Если он освободится в пределах max_wait — ждёт его.
+        Возвращает маршрут или None, если свободных нет."""
         deadline = time.time() + max_wait
         while True:
             now = time.time()
             soonest = None
             with cls._lock:
-                for r in routes:
+                for r in ROUTES:
                     rid = r["id"]
                     if rid in skip:
                         continue
-                    wait = cls._wait_for(r, now)
+                    wait = cls._wait_for(rid, now)
                     if wait == 0:
                         if cls._cooldown.get(rid, 0):  # пауза закончилась — этот запрос пробный
                             cls._probing.add(rid)
-                        cls._sent[rid].append(now)
                         return r
                     if now + wait <= deadline:
                         soonest = wait  # лучший маршрут успеет освободиться — ждём его, худшие не трогаем
@@ -795,12 +716,6 @@ class GeminiQuota:
             if soonest is None:
                 return None
             time.sleep(min(soonest, 0.5) + 0.01)
-
-    @classmethod
-    def wait_time(cls, routes):
-        now = time.time()
-        with cls._lock:
-            return min((cls._wait_for(r, now) for r in routes), default=float("inf"))
 
     @classmethod
     def release(cls, rid, ok):
@@ -811,26 +726,23 @@ class GeminiQuota:
                 cls._cooldown.pop(rid, None)
 
     @classmethod
-    def status(cls, routes):
+    def status(cls):
         """Почему маршруты недоступны — для журнала."""
         now, out = time.time(), []
         with cls._lock:
-            for r in routes:
+            for r in ROUTES:
                 rid = r["id"]
+                left = cls._cooldown.get(rid, 0) - now
                 if rid in cls._probing:
                     out.append(f"{rid}: идёт пробный запрос")
-                elif cls._cooldown.get(rid, 0) > now:
-                    left = cls._cooldown[rid] - now
+                elif left > 0:
                     out.append(f"{rid}: " + (f"дневной лимит, ещё {left / 3600:.1f} ч" if left > cls.MAX_COOLDOWN
-                                             else f"пауза после 429 ещё {int(left)} с"))
-                elif r.get("rpm"):
-                    used = sum(now - t < 60 for t in cls._sent.get(rid, []))
-                    out.append(f"{rid}: {used}/{r['rpm']} запросов за минуту")
-        return "; ".join(out) or "нет доступных маршрутов"
+                                             else f"пауза ещё {int(left)} с"))
+        return "; ".join(out) or "нет доступных моделей"
 
     @classmethod
     def block(cls, rid, seconds, daily=False):
-        """Минутный лимит/перегрузка — пауза не больше минуты и проба. Дневной — ждём, сколько сказал Google."""
+        """Временный лимит/перегрузка — пауза не больше минуты и проба. Дневной — ждём, сколько сказал Google."""
         with cls._lock:
             cls._probing.discard(rid)
             cls._cooldown[rid] = time.time() + (seconds if daily else min(seconds, cls.MAX_COOLDOWN))
@@ -842,75 +754,43 @@ def _retry_delay(text, default):
 
 
 class GeminiSpeech(StreamSpeech):
-    """Gemini TTS с голосом из Voice Design и стилем из профиля персонажа.
-    Маршруты — см. DEFAULT_GEMINI_ROUTES; последним идёт OpenAI.
-    wait_budget — сколько секунд реплика может подождать лучший маршрут (пока перед ней звучат другие)."""
+    """Gemini TTS на Vertex AI с голосом из Voice Design и стилем из профиля персонажа.
+    wait_budget — сколько секунд реплика может подождать лучшую модель (пока перед ней звучат другие)."""
 
-    def __init__(self, text, profile_key, rate_pct=0, on_route=None, wait_budget=0.0):
+    def __init__(self, text, profile_key, on_route=None, wait_budget=0.0):
         profile = VOICE_PROFILES["profiles"][profile_key]
+        self.voice_id = profile.get("vertex_voice_id")
+        if not self.voice_id:
+            raise RuntimeError(f"голос «{profile['name']}» не создан — запустите python create_voices.py {profile_key}")
         self.text = text
         self.style = "; ".join(s for s in (profile.get("style", ""), GEMINI_LIVE_STYLE) if s)
         self.on_route = on_route
         self.wait_budget = wait_budget
         self.model_used = None
-        # маршруты, для которых у персонажа есть голос; у каждого своя запись кэша
-        self.routes = [r for r in gemini_routes() if profile.get(VOICE_FIELD.get(r["provider"], ""))]
-        self.voice_ids = {r["id"]: profile[VOICE_FIELD[r["provider"]]] for r in self.routes}
-        self.caches = {r["id"]: LineCache(f"gemini_{profile_key}", text,
-                                          self._cache_params(r, self.voice_ids[r["id"]]))
-                       for r in self.routes}
-        self.fb_voice = OPENAI_FALLBACK_VOICE.get(profile.get("gender"), "ash")
-        self.fb_body, self.fb_cache = openai_request(text, self.fb_voice, rate_pct)
-        cache = next((self.caches[r["id"]] for r in self.routes if self.caches[r["id"]].exists()), None)
-        self.used_fallback = False
-        if cache is None:
-            if (not self.routes or GeminiQuota.wait_time(self.routes) > wait_budget) and self.fb_cache.exists():
-                cache, self.used_fallback = self.fb_cache, True  # Gemini не успеет, а запасная озвучка уже есть
-            elif self.routes:
-                cache = self.caches[self.routes[0]["id"]]
-            else:
-                cache = self.fb_cache
-        super().__init__(cache)
+        # у каждой модели своя запись кэша
+        self.caches = {r["id"]: LineCache(f"gemini_{profile_key}", text, ["vertex", r["model"], self.voice_id, self.style])
+                       for r in ROUTES}
+        super().__init__(next((c for c in self.caches.values() if c.exists()), self.caches[ROUTES[0]["id"]]))
 
     def route_label(self):
-        """Чем озвучена реплика: id маршрута Gemini или openai (запасной путь)."""
-        if self.used_fallback:
-            return "openai"
-        if self.model_used:
-            return self.model_used
-        return next((rid for rid, c in self.caches.items() if c is self.cache), "?")
-
-    def _cache_params(self, route, voice_id):
-        # формат AI Studio оставлен прежним, чтобы старый кэш продолжал находиться
-        base = [route["model"], voice_id, self.style]
-        return base if route["provider"] == "aistudio" else [route["provider"]] + base
+        """Чем озвучена реплика: id маршрута."""
+        return self.model_used or next((rid for rid, c in self.caches.items() if c is self.cache), "?")
 
     def _pcm_stream(self):
         tried, why = set(), None
-        best = self.routes[0]["id"] if self.routes else None
-        while (route := GeminiQuota.acquire(self.routes, skip=tried, max_wait=self.wait_budget)) is not None:
+        while (route := GeminiQuota.acquire(skip=tried, max_wait=self.wait_budget)) is not None:
             rid = route["id"]
             tried.add(rid)
             try:
                 self.cache, self.model_used = self.caches[rid], rid
                 self.t["route"] = time.time()
-                if rid != best and self.on_route:
-                    self.on_route(rid, why or GeminiQuota.status(self.routes))
-                if route["provider"] == "vertex":
-                    yield from self._vertex_stream(route)
-                else:
-                    yield from self._aistudio_stream(route)
+                if rid != ROUTES[0]["id"] and self.on_route:
+                    self.on_route(rid, why or GeminiQuota.status())
+                yield from self._vertex_stream(route)
                 return
             except GeminiLimited as e:
                 why = str(e)
-        why = why or GeminiQuota.status(self.routes)
-        if not os.environ.get("OPENAI_API_KEY"):
-            raise RuntimeError(f"Gemini: {why}, а OPENAI_API_KEY не задан")
-        self.cache, self.used_fallback, self.model_used = self.fb_cache, True, f"openai {self.fb_voice}"
-        self.t["route"] = time.time()
-        if self.on_route:
-            self.on_route(f"OpenAI {self.fb_voice}", why)
-        yield from openai_stream(self.fb_body)
+        raise RuntimeError(f"Gemini: {why or GeminiQuota.status()}")
 
     def _vertex_stream(self, route):
         """Vertex AI через google-genai SDK, потоково."""
@@ -921,7 +801,7 @@ class GeminiSpeech(StreamSpeech):
             part.speech_metadata = types.SpeechMetadata(style=self.style)
         config = types.GenerateContentConfig(
             response_modalities=["AUDIO"],
-            speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(voice=self.voice_ids[rid])))
+            speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(voice=self.voice_id)))
         try:
             client = vertex_client()
             self.t["sent"] = time.time()
@@ -937,51 +817,15 @@ class GeminiSpeech(StreamSpeech):
             text = str(e)
             if e.code == 429:
                 daily = "PerDay" in text or "per_day" in text
-                delay = _retry_delay(text, GEMINI_COOLDOWN_DEFAULT if daily else VERTEX_COOLDOWN_DEFAULT)
+                delay = _retry_delay(text, DAILY_COOLDOWN if daily else COOLDOWN)
                 GeminiQuota.block(rid, delay, daily)
                 log_error(f"{rid} 429 ({'дневной' if daily else 'временный'} лимит, пауза {delay:.0f} с): {text}")
                 raise GeminiLimited(f"{rid}: " + (f"дневной лимит, до сброса {delay / 3600:.1f} ч" if daily else "429"))
             log_error(f"{rid} {e.code}: {text}")
             if not ok and e.code >= 500:  # сбой сервиса до начала звука — пусть попробует следующий маршрут
-                GeminiQuota.block(rid, VERTEX_COOLDOWN_DEFAULT)
+                GeminiQuota.block(rid, COOLDOWN)
                 raise GeminiLimited(f"{rid}: ошибка {e.code}")
             raise RuntimeError(f"Vertex TTS {e.code}: {text[:300]}")
-        finally:
-            GeminiQuota.release(rid, ok)
-
-    def _aistudio_stream(self, route):
-        """Gemini API (AI Studio) по REST, потоково (SSE)."""
-        rid, model = route["id"], route["model"]
-        part = {"text": self.text}
-        if self.style:
-            part["speech_metadata"] = {"style": self.style}
-        body = {"contents": [{"role": "user", "parts": [part]}],
-                "generationConfig": {"responseModalities": ["AUDIO"],
-                                     "speechConfig": {"voiceConfig": {"voice": self.voice_ids[rid]}}}}
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
-        ok = False
-        self.t["sent"] = time.time()
-        try:
-            with _http.post(url, json=body, stream=True, timeout=60,
-                            headers={"x-goog-api-key": os.environ.get("GEMINI_API_KEY", "")}) as r:
-                if r.status_code == 429:
-                    daily = "PerDay" in r.text or "per_day" in r.text
-                    delay = _retry_delay(r.text, GEMINI_COOLDOWN_DEFAULT)
-                    GeminiQuota.block(rid, delay, daily)
-                    log_error(f"{rid} 429 ({'дневной' if daily else 'минутный'} лимит, пауза {delay:.0f} с): {r.text}")
-                    raise GeminiLimited(f"{rid}: " + (f"дневной лимит, до сброса {delay / 3600:.1f} ч" if daily else "429"))
-                if not r.ok:
-                    log_error(f"{rid} {r.status_code}: {r.text}")
-                    raise RuntimeError(f"Gemini TTS {r.status_code}: {r.text[:300]}")
-                ok = True
-                for line in r.iter_lines():
-                    if not line.startswith(b"data:"):
-                        continue
-                    for cand in json.loads(line[5:]).get("candidates", []):
-                        for p in cand.get("content", {}).get("parts", []):
-                            d = p.get("inlineData") or p.get("inline_data")
-                            if d and d.get("data"):
-                                yield base64.b64decode(d["data"])
         finally:
             GeminiQuota.release(rid, ok)
 
@@ -1017,25 +861,6 @@ class Ocr:
         return " ".join(line.text for line in result.lines)
 
 
-class WinTts:
-    """Встроенный синтезатор Windows (OneCore). Возвращает WAV-байты."""
-
-    def __init__(self):
-        self.syn = SpeechSynthesizer()
-
-    async def synth(self, text, voice_name, rate_pct):
-        voice = next((v for v in SpeechSynthesizer.all_voices if v.display_name == voice_name), None)
-        if voice:
-            self.syn.voice = voice
-        self.syn.options.speaking_rate = max(0.5, min(6.0, 1 + rate_pct / 100))
-        stream = await self.syn.synthesize_text_to_stream_async(text)
-        reader = DataReader(stream.get_input_stream_at(0))
-        n = await reader.load_async(stream.size)
-        data = bytearray(n)
-        reader.read_bytes(data)
-        return bytes(data)
-
-
 def prepare(img: Image.Image, white_only: bool) -> Image.Image:
     img = img.convert("L")
     if img.height < 300:
@@ -1069,17 +894,14 @@ class App:
         self.region_lbl = ttk.Label(row, text=self.region_text()); self.region_lbl.pack(side="left", padx=8)
 
         grid = ttk.Frame(frm); grid.pack(fill="x", pady=8)
-        self.voice = tk.StringVar(value=self.cfg["voice"])
         self.rate = tk.IntVar(value=self.cfg["rate"])
         self.white = tk.BooleanVar(value=self.cfg["white_only"])
         self.max_speedup = tk.IntVar(value=self.cfg["max_speedup"])
-        ttk.Label(grid, text="Голос").grid(row=0, column=0, sticky="w")
-        ttk.Combobox(grid, textvariable=self.voice, values=list(VOICES), state="readonly", width=44).grid(row=0, column=1, sticky="w")
-        ttk.Label(grid, text="Скорость речи, %").grid(row=1, column=0, sticky="w")
-        ttk.Spinbox(grid, from_=-50, to=100, increment=5, textvariable=self.rate, width=6).grid(row=1, column=1, sticky="w")
-        ttk.Label(grid, text="Ускорение при очереди, макс. %").grid(row=2, column=0, sticky="w")
-        ttk.Spinbox(grid, from_=0, to=80, increment=5, textvariable=self.max_speedup, width=6).grid(row=2, column=1, sticky="w")
-        ttk.Checkbutton(grid, text="Только белый текст (лучше для игр)", variable=self.white).grid(row=3, column=0, columnspan=2, sticky="w")
+        ttk.Label(grid, text="Скорость речи, %").grid(row=0, column=0, sticky="w")
+        ttk.Spinbox(grid, from_=0, to=100, increment=5, textvariable=self.rate, width=6).grid(row=0, column=1, sticky="w")
+        ttk.Label(grid, text="Ускорение при очереди, макс. %").grid(row=1, column=0, sticky="w")
+        ttk.Spinbox(grid, from_=0, to=80, increment=5, textvariable=self.max_speedup, width=6).grid(row=1, column=1, sticky="w")
+        ttk.Checkbutton(grid, text="Только белый текст (лучше для игр)", variable=self.white).grid(row=2, column=0, columnspan=2, sticky="w")
 
         self.btn = ttk.Button(frm, text="▶ Старт", command=self.toggle)
         self.btn.pack(fill="x")
@@ -1101,7 +923,7 @@ class App:
         self.root.after(0, lambda: (self.log.insert("end", msg + "\n"), self.log.see("end")))
 
     def save_config(self):
-        self.cfg.update(voice=self.voice.get(), rate=self.rate.get(),
+        self.cfg.update(rate=self.rate.get(),
                         white_only=self.white.get(), max_speedup=self.max_speedup.get())
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
             json.dump(self.cfg, f, ensure_ascii=False, indent=2)
@@ -1146,6 +968,12 @@ class App:
             return
         if not self.cfg["region"]:
             self.write("Сначала выберите область субтитров.")
+            return
+        if not os.environ.get("GOOGLE_API_KEY"):
+            self.write("Не задан GOOGLE_API_KEY в файле .env.")
+            return
+        if not any(p.get("vertex_voice_id") for p in VOICE_PROFILES["profiles"].values()):
+            self.write("Голоса ещё не созданы: запустите python create_voices.py и откройте SubVoice заново.")
             return
         self.save_config()
         self.running = True
@@ -1230,8 +1058,6 @@ class App:
         self.write("Остановлено.")
 
     def speech_worker(self):
-        loop = asyncio.new_event_loop()
-        win_tts = WinTts()
         speakers = self.speakers = SpeakerResolver()
         last_speaker, last_t = None, 0.0
         while True:
@@ -1251,57 +1077,27 @@ class App:
             if not text.strip():  # «Джейсон:» без текста — реплика ещё не появилась целиком
                 continue
             try:
-                engine, voice = VOICES[self.voice.get()]
-                rate = self.rate.get()
+                voice, gender, source = speakers.resolve(speaker)
                 t_resolved = time.time()
-                who = f"[{speaker}] " if speaker else ""
-                if engine == "auto":
-                    engine = "gemini"
-                    voice, gender, source = speakers.resolve(speaker)
-                    t_resolved = time.time()
-                    if continued:
-                        source = "продолжение"
-                    who = f"[{speaker or '—'} → {VOICE_PROFILES['profiles'][voice]['name']}, {source}] "
-                if engine in ("openai", "gemini"):
-                    # синтез стартует сразу, параллельно с текущей речью; повторную реплику берём из кэша
-                    if engine == "openai":
-                        speech = OpenAiSpeech(text, voice, rate)
-                    else:
-                        # реплика зазвучит только после тех, что уже в очереди, — столько и можем ждать лучшую модель
-                        budget = max(0.0, self.ahead_chars / CHARS_PER_SEC - SYNTH_MARGIN)
-                        speech = GeminiSpeech(text, voice, rate, wait_budget=budget,
-                                              on_route=lambda m, why, t=text: self.write(f"   ⚠ {m} ({why}): {t[:40]}"))
-                        if speech.used_fallback:
-                            who += "[OpenAI] "
-                    speech.meta = dict(ocr_meta, text=text, speaker=speaker, voice=voice, engine=engine,
-                                       t_worker=t_worker, t_resolved=t_resolved, ahead_chars=self.ahead_chars)
-                    item = ("pcm", speech)
-                elif engine == "win":
-                    item = ("wav", loop.run_until_complete(win_tts.synth(text, voice, rate)))
-                else:
-                    path = os.path.join(tempfile.gettempdir(), f"subvoice_{time.time_ns()}.mp3")
-                    loop.run_until_complete(edge_tts.Communicate(text, voice, rate=f"{rate:+d}%").save(path))
-                    item = ("mp3", path)
+                if continued:
+                    source = "продолжение"
+                who = f"[{speaker or '—'} → {VOICE_PROFILES['profiles'][voice]['name']}, {source}] "
+                # синтез стартует сразу, параллельно с текущей речью; повторную реплику берём из кэша.
+                # реплика зазвучит только после тех, что уже в очереди, — столько и можем ждать лучшую модель
+                budget = max(0.0, self.ahead_chars / CHARS_PER_SEC - SYNTH_MARGIN)
+                speech = GeminiSpeech(text, voice, wait_budget=budget,
+                                      on_route=lambda m, why, t=text: self.write(f"   ⚠ {m} ({why}): {t[:40]}"))
+                speech.meta = dict(ocr_meta, text=text, speaker=speaker, voice=voice, engine="gemini",
+                                   t_worker=t_worker, t_resolved=t_resolved, ahead_chars=self.ahead_chars)
                 # фразы не выкидываем: если озвучка отстаёт, очередь просто растёт и проигрывается по порядку
                 with self.ahead_lock:
                     self.ahead_chars += len(text)
-                if item[0] == "pcm":
-                    item[1].t["put"] = time.time()
-                self.audio_q.put(item + (len(text),))
+                speech.t["put"] = time.time()
+                self.audio_q.put((speech, len(text)))
                 lag = f"  (в очереди: {self.audio_q.qsize()})" if self.audio_q.qsize() > 1 else ""
-                self.write(f"{'♻' if getattr(item[1], 'from_cache', False) else '→'} {who}{text}{lag}")
+                self.write(f"{'♻' if speech.from_cache else '→'} {who}{text}{lag}")
             except Exception as e:
                 self.write(f"Ошибка озвучки: {e}")
-
-    @staticmethod
-    def _discard(item):
-        if item[0] == "pcm":
-            item[1].cancel.set()
-        elif item[0] == "mp3":
-            try:
-                os.remove(item[1])
-            except OSError:
-                pass
 
     @staticmethod
     def _log_timeline(speech, t_dequeued, speed, backlog):
@@ -1312,7 +1108,7 @@ class App:
         rec = dict(meta, t_dequeued=t_dequeued, speed=round(speed, 2), backlog=backlog,
                    from_cache=speech.from_cache, attempts=speech.attempts, audio_sec=round(speech.audio_sec, 2),
                    cancelled=speech.cancel.is_set(), proc_sec=round(getattr(speech, "proc_sec", 0.0), 4),
-                   route=speech.route_label() if isinstance(speech, GeminiSpeech) else "openai",
+                   route=speech.route_label(),
                    **{f"t_{k}": v for k, v in speech.t.items()})
         try:
             with open(TIMELINE_PATH, "a", encoding="utf-8") as f:
@@ -1322,32 +1118,25 @@ class App:
 
     def play_worker(self):
         while True:
-            item = self.audio_q.get()
+            speech, chars = self.audio_q.get()
             t_dequeued, speed, backlog = time.time(), 1.0, 0
             try:
-                if item[0] == "pcm":
-                    # каждая фраза в очереди ускоряет речь на SPEEDUP_STEP%, но не больше выставленного максимума
-                    backlog = self.audio_q.qsize()
-                    # Gemini не умеет темп сам — «Скорость речи» применяем при воспроизведении
-                    # (OpenAI получает её в инструкции, повторно не ускоряем)
-                    base = max(0, self.rate.get()) if isinstance(item[1], GeminiSpeech) and not item[1].used_fallback else 0
-                    extra = min(self.max_speedup.get(), SPEEDUP_STEP * backlog)
-                    speed = 1 + min(base + extra, max(base, self.max_speedup.get())) / 100
-                    if backlog and speed > 1.01:
-                        self.write(f"   ⏩ очередь {backlog} → ускоряю ×{speed:.2f}")
-                    item[1].play(speed)
-                elif item[0] == "wav":
-                    winsound.PlaySound(item[1], winsound.SND_MEMORY)
-                else:
-                    playsound(item[1], block=True)
+                # каждая фраза в очереди ускоряет речь на SPEEDUP_STEP%, но не больше выставленного максимума
+                backlog = self.audio_q.qsize()
+                # Gemini не умеет темп сам — «Скорость речи» применяем при воспроизведении
+                base = max(0, self.rate.get())
+                extra = min(self.max_speedup.get(), SPEEDUP_STEP * backlog)
+                speed = 1 + min(base + extra, max(base, self.max_speedup.get())) / 100
+                if backlog and speed > 1.01:
+                    self.write(f"   ⏩ очередь {backlog} → ускоряю ×{speed:.2f}")
+                speech.play(speed)
             except Exception as e:
                 self.write(f"Ошибка воспроизведения: {e}")
             finally:
-                if item[0] == "pcm":
-                    self._log_timeline(item[1], t_dequeued, speed, backlog)
-                self._discard(item)
+                self._log_timeline(speech, t_dequeued, speed, backlog)
+                speech.cancel.set()
                 with self.ahead_lock:
-                    self.ahead_chars = max(0, self.ahead_chars - item[2])
+                    self.ahead_chars = max(0, self.ahead_chars - chars)
 
 
 if __name__ == "__main__":
